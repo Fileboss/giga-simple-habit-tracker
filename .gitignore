@@ -1,0 +1,5 @@
+# Local data and configuration
+.env
+data/
+# macOS
+.DS_Store
