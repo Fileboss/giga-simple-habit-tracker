@@ -1,11 +1,11 @@
-# giga-simple-habit_tracker
+# giga-simple-habit-tracker
 
-A giga simple, self-hosted tracker for what you actually do: meals, sport, music practice, reading…
-You log it in the app, or tell your AI assistant and it logs it for you through
-[MCP](https://modelcontextprotocol.io).
+A giga simple, self-hosted journal of what you actually do: meals, sport, music practice, reading…
+You tell your AI agent, it logs it through [MCP](https://modelcontextprotocol.io), and the web app
+shows you the statistics.
 
-> **Status: design stage.** There is nothing to run yet. Decisions are being written down in this
-> repository before the code.
+> **Status: design stage.** There is nothing to run yet. Decisions are being written down before the
+> code: vocabulary in [GLOSSARY.md](GLOSSARY.md), structuring choices in [docs/adr](docs/adr).
 
 ## License
 
