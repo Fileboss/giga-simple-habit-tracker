@@ -25,6 +25,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	get("/api/stats/meals", apiMealStats)
 	get("/api/stats/activities/{id}", apiActivityStats)
 	get("/api/stats/subjects/{id}", apiSubjectStats)
+	get("/api/review", apiReview)
 	get("/api/days", apiDays)
 	get("/api/entries", apiEntries)
 	write("POST /api/entries", apiSaveEntry)
@@ -324,6 +325,17 @@ func apiMealStats(tx *sql.Tx, r *http.Request) (any, error) {
 		out.Days = l.calorieDays(rg.Through-27, rg.Through) // a week alone says little
 	}
 	return out, nil
+}
+
+func apiReview(tx *sql.Tx, r *http.Request) (any, error) {
+	at := today()
+	if s := r.FormValue("at"); s != "" {
+		var err error
+		if at, err = parseDay(s); err != nil {
+			return nil, err
+		}
+	}
+	return yearReview(tx, at)
 }
 
 type daySession struct {

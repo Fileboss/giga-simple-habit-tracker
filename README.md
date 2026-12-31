@@ -27,6 +27,8 @@ and tells you if that dinner was already logged.
   previous periods, trend, year and month calendars.
 - **Time per title**: 6 h 30 on *The Lord of the Rings*, 18 h on *Age of Empires II*. Existing titles are
   proposed as you type, and the agent looks them up, so that a title is not entered twice.
+- **A year in review**: days entirely vegetarian, number of books, films and games, time spent, records,
+  habits, compared with the year before.
 - **Your activities**: sport, music, reading, films and video games to start with; add, rename, archive, merge subjects.
 - **Everything can be corrected by hand**, and a deleted entry restored for 30 days.
 - **Your data stays yours**: no outgoing connection, JSON export.
@@ -86,6 +88,7 @@ must be able to reach the app; the app can stay on a private network.
 | `log_session`, `log_meal` | log what was done; a meal needs its calories, their working and its tags |
 | `update_entry`, `delete_entry`, `restore_entry` | correct |
 | `list_entries`, `get_stats` | read |
+| `get_year_review` | the year in figures |
 | `find_subjects` | search titles, with the time spent on each |
 | `create_activity`, `create_tag` | after asking you |
 

@@ -64,6 +64,14 @@ _Avoid_: Details, macros
 The Owner's own average over the previous periods (four weeks, three months or one year), taken at the same stage: on a Thursday, from Monday to Thursday. It is a point of reference, not a target.
 _Avoid_: Goal, objective, target, streak
 
+**Review**:
+A year in figures: totals, records and habits, next to the year before at the same date.
+_Avoid_: Report, dashboard, KPIs
+
+**Whole day**:
+For a Tag, a Day that is over and has at least two Meals, all of them carrying it: a vegetarian Day. A tag such as restaurant is rather counted in Days with at least one such Meal.
+_Avoid_: Perfect day, complete day
+
 **Counted day**:
 A Day that is over and has at least two Meals carrying Estimated calories. Only Counted days enter the calorie average.
 _Avoid_: Complete day, valid day

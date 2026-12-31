@@ -120,8 +120,8 @@ fieldset input:focus-visible + span { outline: 2px solid var(--button); outline-
 .over .name { font: 600 18px/1.3 var(--serif); display: flex; align-items: baseline; overflow-wrap: anywhere; }
 .over .big { font-size: 22px; }
 .over .plot { border: 0; }
-.kpis { display: flex; gap: 16px 48px; flex-wrap: wrap; margin-top: 22px; }
-.kpis b { display: block; font: 400 34px/1.15 var(--sans); }
+.figures { display: flex; gap: 16px 48px; flex-wrap: wrap; margin-top: 22px; }
+.figures b { display: block; font: 400 34px/1.15 var(--sans); }
 .split { display: grid; grid-template-columns: fit-content(40%) 1fr auto; gap: 10px 12px; align-items: center; }
 .split > span:first-child { overflow-wrap: anywhere; }
 .split .num { text-align: right; }
@@ -130,6 +130,17 @@ fieldset input:focus-visible + span { outline: 2px solid var(--button); outline-
 .split a { text-decoration-color: rgba(var(--shade), .3); text-underline-offset: 3px; }
 .search { margin: 0 0 14px; max-width: 360px; }
 .title { font-size: 24px; margin: 10px 0 0; }
+
+/* review */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px 28px; }
+.card { border-top: 3px solid var(--c); padding-top: 10px; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.card.plainer { border-top: 1px solid var(--line); }
+.card h3 { font: 600 16px/1.4 var(--serif); }
+.card h3 a { text-decoration-color: rgba(var(--shade), .3); text-underline-offset: 3px; }
+.card b { font: 400 26px/1.3 var(--sans); }
+.card .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px; line-height: 1.35; }
+.card .two b { display: block; }
+.card ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; display: grid; gap: 3px; }
 
 /* search while typing a subject */
 .combo { position: relative; display: grid; gap: 4px; align-content: start; }
@@ -190,6 +201,6 @@ pre { background: rgba(var(--shade), .06); border-radius: 10px; padding: 12px 14
   .bgrid { grid-template-columns: 1fr; gap: 24px; }
   .cal button { min-height: 66px; padding: 4px; }
   .cal .k { font-size: 11px; }
-  .kpis b { font-size: 28px; }
+  .figures b { font-size: 28px; }
 }
 @media (max-width: 420px) { form.edit { grid-template-columns: 1fr; } }

@@ -90,6 +90,7 @@ async function load() {
     const s = await get('/api/state');
     const at = r.at && r.at < s.today ? r.at : s.today, next = {};
     if (r.view === 'settings') next.trash = await get('/api/entries', { trash: 1 });
+    else if (r.view === 'review') next.review = await get('/api/review', { at });
     else {
       const path = r.view === 'activity' || r.view === 'subject' ? (r.view === 'subject' ? '/api/stats/subjects/' : '/api/stats/activities/') + r.id : r.view === 'meals' ? '/api/stats/meals' : '/api/stats';
       next.stats = await get(path, { period: r.p, at });
@@ -124,7 +125,7 @@ function say(text, action = '') {
 
 function paint(root) { for (const el of root.querySelectorAll('[data-s]')) el.style.cssText = el.dataset.s; }
 
-const VIEWS = { overview, activity, subject, meals, settings };
+const VIEWS = { overview, activity, subject, meals, review, settings };
 
 let shownPage = '';
 function render() {
@@ -148,13 +149,13 @@ function header(r) {
   const inSubject = r.view === 'subject' && data.stats.activity_id;
   const tab = (view, name, id) => `<a href="${link({ view, id })}" ${view === (inSubject ? 'activity' : r.view) && (id || 0) === (inSubject || r.id) ? 'aria-current="page"' : ''}>${esc(name)}</a>`;
   return `<div class="head"><h1>${esc(document.title)}</h1><div class="right"><a class="icon" href="#/settings" aria-label="${m('settings')}">${GEAR}</a><button class="main" data-act="new">${m('add')}</button></div></div>
-    <nav class="chips">${tab('overview', m('overview'))}${state.activities.filter((a) => !a.archived || (inSubject || r.view === 'activity' && r.id) === a.id).map((a) => tab('activity', a.name, a.id)).join('')}${tab('meals', m('meals'))}</nav>`;
+    <nav class="chips">${tab('overview', m('overview'))}${state.activities.filter((a) => !a.archived || (inSubject || r.view === 'activity' && r.id) === a.id).map((a) => tab('activity', a.name, a.id)).join('')}${tab('meals', m('meals'))}${tab('review', m('review'))}</nav>`;
 }
-function period(s) {
+function period(s, choose = true) {
   const name = s.period === 'year' ? s.from.slice(0, 4) : s.period === 'month' ? monthName(s.from) : s.current ? m('thisWeek')
     : cap(new Intl.DateTimeFormat(LANG, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).formatRange(toDate(s.from), toDate(s.to)));
   return `<div class="period"><div class="nav"><button data-act="shift" data-d="${addDays(s.from, -1)}" data-n="-1" aria-label="${m('previous')}">‹</button><h2>${name}</h2><button data-act="shift" data-d="${addDays(s.to, 1)}" data-n="1" aria-label="${m('next')}" ${s.current ? 'disabled' : ''}>›</button></div>
-    <div class="seg">${['week', 'month', 'year'].map((p) => `<button data-act="period" data-k="${p}" aria-pressed="${s.period === p}">${m(p)}</button>`).join('')}</div></div>${ui.edit === 'new' ? form(ui.draft) : ''}`;
+    ${choose ? `<div class="seg">${['week', 'month', 'year'].map((p) => `<button data-act="period" data-k="${p}" aria-pressed="${s.period === p}">${m(p)}</button>`).join('')}</div>` : ''}</div>${ui.edit === 'new' ? form(ui.draft) : ''}`;
 }
 
 /** Bars from the same baseline. Items: { v, dim, tip, t (label under the bar) }. */
@@ -311,7 +312,7 @@ function split(list) {
 function subject(r) {
   const { activity_id: id, subject: s, trend } = data.stats, a = ACT(id), long = new Intl.DateTimeFormat(LANG, { timeZone: 'UTC', dateStyle: 'long' });
   return `${header(r)}${ui.edit === 'new' ? form(ui.draft) : ''}<p class="back daygroup"><a href="#/activity/${id}">← ${esc(a.name)}</a></p><h2 class="title">${esc(s.name)}</h2>
-    <div class="kpis"><div><b class="num">${s.minutes ? dur(s.minutes) : '—'}</b>${m('total')}${s.sessions_without_duration ? ` <span class="soft small">(${m('untimedCount', { n: s.sessions_without_duration })})</span>` : ''}</div>
+    <div class="figures"><div><b class="num">${s.minutes ? dur(s.minutes) : '—'}</b>${m('total')}${s.sessions_without_duration ? ` <span class="soft small">(${m('untimedCount', { n: s.sessions_without_duration })})</span>` : ''}</div>
       <div><b class="num">${num(s.sessions)}</b>${sessionWord(s.sessions)}${s.first_day ? `<br><span class="soft small">${long.formatRange(toDate(s.first_day), toDate(s.last_day))}</span>` : ''}</div>
       <div><b>${cap(ago(s.last_day ? daysBetween(s.last_day, state.today) : null))}</b>${m('lastSession')}</div></div>
     <section><h2>${m('timeSpent')}</h2>${bars(trendBars(trend, 'month'), 150, { c: color(a.color) })}</section>
@@ -324,7 +325,7 @@ function activity(r) {
   const usual = (v) => u ? `<br><span class="soft small">${m(d.current ? 'usualStage' : 'usual', { v })}</span>` : '';
   const year = d.through.slice(0, 4);
   return `${header(r)}${period(d)}
-    <div class="kpis"><div><b class="num">${num(s.sessions)}</b>${sessionWord(s.sessions)}${usual(u && num(u.sessions))}</div>
+    <div class="figures"><div><b class="num">${num(s.sessions)}</b>${sessionWord(s.sessions)}${usual(u && num(u.sessions))}</div>
       <div><b class="num">${dur(s.minutes)}</b>${m('total')}${s.sessions_without_duration ? ` <span class="soft small">(${m('untimedCount', { n: s.sessions_without_duration })})</span>` : ''}${usual(u && dur(u.minutes))}</div>
       <div><b>${cap(ago(s.days_since_last_session))}</b>${m('lastSession')}</div></div>
     <section><div class="titlebar"><h2>${m('timeSpent')}</h2>${ref ? `<span class="soft small">┄ ${m('usual', { v: dur(ref) })}</span>` : ''}</div>${bars(trendBars(s.trend, d.period), 150, { c, ref })}</section>
@@ -339,11 +340,62 @@ function meals(r) {
     ? bars(d.months.map((x) => ({ v: x.average || 0, t: monthLetter(x.from), tip: `${monthName(x.from)}\n${x.average == null ? m('noAverage') : `${kcalAvg(x.average)} ${m('perDay')}\n${m('countedDays', { n: x.counted_days })}`}` })), 170, { c: '--c:var(--meal)' })
     : `${bars(calorieBars(d.days), 170, { c, line: d.days.map((x) => x.rolling) })}<div class="keys"><span>━ ${m('line7')}</span><span>${m('countedHint')}</span></div>`;
   return `${header(r)}${period(d)}
-    <div class="kpis"><div><b class="num">${a.v == null ? '—' : kcalAvg(a.v)}</b>${a.v == null ? m('noAverage') : `${m('perDay')}, ${a.name}`}<br><span class="soft small">${m('countedDays', { n: a.n })}</span></div>
+    <div class="figures"><div><b class="num">${a.v == null ? '—' : kcalAvg(a.v)}</b>${a.v == null ? m('noAverage') : `${m('perDay')}, ${a.name}`}<br><span class="soft small">${m('countedDays', { n: a.n })}</span></div>
       ${d.stats.usual_average == null ? '' : `<div><b class="num">${kcalAvg(d.stats.usual_average)}</b>${byPeriod('before', d.period)}</div>`}</div>
     <section><h2>${m(d.months ? 'caloriesByMonth' : 'caloriesByDay')}</h2>${chart}</section>
     ${d.stats.meals && d.tags.some((x) => x.meals) ? `<section><h2>${m('byTag')}</h2><div class="split" data-s="--c:var(--meal)">${d.tags.map((x) => `<span>${esc(x.name)}</span><i data-s="width:${x.meals / d.stats.meals * 100}%" data-tip="${esc(x.name)}\n${m('mealCount', { n: x.meals })} / ${num(d.stats.meals)}"></i><span class="num soft">${Math.round(x.meals / d.stats.meals * 100)} %</span>`).join('')}</div></section>` : ''}
     <section><h2>${year}</h2>${heat(year, '--c:var(--meal)', mealLevel)}</section>${calendar(d, { sessions: () => false })}`;
+}
+
+/** A year in figures, next to the year before. */
+function review(r) {
+  const { review: x, previous_year_at_the_same_date: old, ...s } = data.review, lastYear = +s.from.slice(0, 4) - 1;
+  const word = (key, n, vars) => m(key, { n, ...vars });
+  const before = (v) => old ? `<span class="soft small">${m(s.current ? 'lastYearStage' : 'lastYear', { y: lastYear, v })}</span>` : '';
+  const tile = (big, label, was) => `<div><b class="num">${big}</b>${label}${was ? '<br>' + was : ''}</div>`;
+  const lines = (l) => l.filter(Boolean).map((t) => `<li>${t}</li>`).join('');
+  const inARow = (run) => run?.days > 1 && `${word('inARow', run.days)} <span class="soft">(${shortDay(run.from)} – ${shortDay(addDays(run.from, run.days - 1))})</span>`;
+  const session = (y) => `${esc(y.subject || y.activity)}, ${dur(y.minutes)}`;
+  const longDay = (d) => cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }));
+  const weekdays = Array.from({ length: 7 }, (_, i) => fmt(addDays('2026-01-05', i), { weekday: 'short' })); // a Monday
+  const share = (n) => `${Math.round(n / x.meals * 100)} %`;
+  /** The same figure a year before, for an activity that was already there. */
+  const was = (a, key, show) => { const o = old?.activities.find((y) => y.activity_id === a.activity_id); return o ? '<br>' + before(show(o[key])) : ''; };
+  const oldTag = (name) => old?.tags.find((t) => t.name === name)?.whole_days || 0;
+  const top = Math.max(1, ...x.most_time_spent_on.map((t) => t.minutes)), menus = Math.max(1, ...x.most_frequent_menus.map((t) => t.meals));
+  const records = [
+    x.busiest_day && [m('busiestDay'), dur(x.busiest_day.minutes), longDay(x.busiest_day.day)],
+    x.busiest_month && [m('busiestMonth'), dur(x.busiest_month.minutes), cap(fmt(x.busiest_month.day, { month: 'long' }))],
+    x.longest_session && [m('longestSession'), dur(x.longest_session.minutes), `${esc(x.longest_session.subject || x.longest_session.activity)}, ${fmt(x.longest_session.day, { day: 'numeric', month: 'long' })}`],
+    x.heaviest_day && [m('heaviestDay'), kcal(x.heaviest_day.calories), longDay(x.heaviest_day.day)],
+    x.lightest_day && x.counted_days > 1 && [m('lightestDay'), kcal(x.lightest_day.calories), longDay(x.lightest_day.day)],
+  ].filter(Boolean);
+  const head = `${header(r)}${period(s, false)}`;
+  if (!x.logged_days) return `${head}<p class="empty soft">${m('nothing')}</p>`;
+  return `${head}
+    <div class="figures">${tile(dur(x.minutes), x.minutes >= 1440 ? word('aroundTheClock', Math.round(x.minutes / 144) / 10) : m('total'), before(dur(old?.minutes || 0)))}
+      ${tile(num(x.sessions), sessionWord(x.sessions), before(num(old?.sessions || 0)))}
+      ${tile(num(x.days_with_a_session), word('activeDays', x.days_with_a_session), before(num(old?.days_with_a_session || 0)))}
+      ${tile(num(x.different_titles), word('titleWord', x.different_titles), before(num(old?.different_titles || 0)))}
+      ${tile(num(x.logged_days), word('loggedDays', x.logged_days, { d: num(x.days) }), before(num(old?.logged_days || 0)))}</div>
+    ${x.activities.length ? `<section><h2>${m('activities')}</h2><div class="cards">${x.activities.map((a) => `<div class="card" data-s="${color(a.color)}"><h3><a href="${link({ view: 'activity', id: a.activity_id, p: 'year' })}">${esc(a.name)}</a></h3>
+      <div class="two"><div><b class="num">${a.minutes ? dur(a.minutes) : '—'}</b>${m('total')}${was(a, 'minutes', dur)}</div>
+        ${a.different_titles ? `<div><b class="num">${num(a.different_titles)}</b>${word('titleLabel', a.different_titles)}${was(a, 'different_titles', num)}</div>` : ''}</div>
+      <ul>${lines([`${m('sessions', { n: a.sessions })}, ${word('dayCount', a.days)}`, a.average_minutes && m('average', { v: dur(a.average_minutes) }), a.new_titles && word('newTitles', a.new_titles),
+        a.different_titles > 1 && a.most_time_spent_on && m('mostly', { v: `${esc(a.most_time_spent_on.name)}, ${dur(a.most_time_spent_on.minutes)}` }), a.longest_session && m('longest', { v: session(a.longest_session) }), inARow(a.most_days_in_a_row)])}</ul></div>`).join('')}</div></section>` : ''}
+    ${x.most_time_spent_on.length ? `<section><h2>${m('topTitles')}</h2><div class="split">${x.most_time_spent_on.map((t) => `<span><a href="${link({ view: 'subject', id: t.id, at: '' })}">${esc(t.name)}</a> <span class="soft small">${esc(t.activity)}</span></span><i data-s="${color(t.color)};width:${t.minutes / top * 100}%"></i><span class="num soft">${dur(t.minutes)}</span>`).join('')}</div></section>` : ''}
+    <section><h2>${m('records')}</h2><div class="cards">${records.map(([name, v, when]) => `<div class="card plainer"><span class="soft">${name}</span><b class="num">${v}</b><span>${when}</span></div>`).join('')}</div></section>
+    ${x.minutes ? `<section><h2>${m('timeByWeekday')}</h2>${bars(x.average_minutes_by_weekday.map((v, i) => ({ v, t: weekdays[i], tip: `${cap(weekdays[i])}\n${dur(v)}` })), 110, { c: '--c:var(--button)' })}</section>` : ''}
+    ${x.meals ? `<section><h2>${m('meals')}</h2><div class="figures">${tile(num(x.meals), word('mealWord', x.meals), before(num(old?.meals || 0)))}
+      ${x.average_estimated_calories_per_day == null ? '' : tile(kcalAvg(x.average_estimated_calories_per_day), m('averageDay'), old?.average_estimated_calories_per_day == null ? '' : before(kcalAvg(old.average_estimated_calories_per_day)))}
+      ${tile(num(x.different_menus), word('menuWord', x.different_menus), before(num(old?.different_menus || 0)))}</div></section>
+    ${x.tags.some((t) => t.meals) ? `<section><h2>${m('tags')}</h2><div class="cards">${x.tags.filter((t) => t.meals).map((t) => `<div class="card" data-s="--c:var(--meal)"><h3>${esc(t.name)}</h3>
+      <div class="two"><div><b class="num">${num(t.whole_days)}</b>${word('wholeDays', t.whole_days)}</div><div><b class="num">${num(t.days_with_at_least_one)}</b>${word('someDays', t.days_with_at_least_one)}</div></div>
+      <ul>${lines([before(word('wholeDays', oldTag(t.name)).replace(/^/, num(oldTag(t.name)) + ' ')), `${m('mealCount', { n: t.meals })}, ${share(t.meals)}`, t.average_estimated_calories_per_meal != null && m('perMeal', { v: kcalAvg(t.average_estimated_calories_per_meal) }), inARow(t.most_whole_days_in_a_row)])}</ul></div>`).join('')}</div>
+      <p class="soft small keys">${m('wholeHint', { n: x.days_with_two_meals_or_more })}</p></section>` : ''}
+    <section><h2>${m('bySlot')}</h2><div class="cards">${x.slots.map((t) => `<div class="card plainer"><span class="soft">${m(t.slot)}</span><b class="num">${t.average_estimated_calories == null ? '—' : kcalAvg(t.average_estimated_calories)}</b><span>${m('mealCount', { n: t.meals })}${t.usual_time ? ', ' + m('around', { v: t.usual_time }) : ''}</span></div>`).join('')}</div></section>
+    ${x.counted_days ? `<section><h2>${m('caloriesByWeekday')}</h2>${bars(x.average_calories_by_weekday.map((v, i) => ({ v: v || 0, t: weekdays[i], tip: `${cap(weekdays[i])}\n${v == null ? m('noAverage') : kcalAvg(v)}` })), 110, { c: '--c:var(--meal)' })}</section>` : ''}
+    ${x.most_frequent_menus.length ? `<section><h2>${m('topMenus')}</h2><div class="split" data-s="--c:var(--meal)">${x.most_frequent_menus.map((t) => `<span>${esc(t.menu)}</span><i data-s="width:${t.meals / menus * 100}%"></i><span class="num soft">${word('times', t.meals)}</span>`).join('')}</div></section>` : ''}` : ''}`;
 }
 
 function settings() {

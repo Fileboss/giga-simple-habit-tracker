@@ -130,6 +130,9 @@ func TestAgentMustWorkOutCalories(t *testing.T) {
 	if e := r["entry"].(map[string]any); len(e["tags"].([]any)) != 2 || e["breakdown"] != "pasta 200 g: 700" {
 		t.Errorf("%v", e)
 	}
+	if r, refusal = use(t, s, "get_year_review", map[string]any{"year": 2026}); refusal != "" || r["review"].(map[string]any)["meals"] != 1.0 {
+		t.Errorf("review: %v %s", r, refusal)
+	}
 	if r, _ = use(t, s, "get_stats", nil); r["meals"].(map[string]any)["meals"] != 1.0 || r["meal_tags"].([]any)[0].(map[string]any)["meals"] != 1.0 {
 		t.Errorf("%v", r)
 	}

@@ -18,8 +18,8 @@ import (
 const mcpInstructions = `This is the owner's personal journal: the meals they ate and the sessions they spent on their activities (sport, music, reading, films, video games...). It records what was actually done, never plans.
 
 - Call get_journal first: it gives today's date, the activities and the subjects already in use.
-- A day ends at 4 a.m.: something done at 1 a.m. belongs to the day before.
-- Log what the owner tells you and nothing else. Never invent a duration, a time or a session; leave the field out when they did not say.
+- A day ends at 4 a.m.: something done at 1 a.m. belongs to the day before. An entry already dated the 30th at 01:10 is right: it happened in the night from the 30th to the 31st.
+- Log what the owner tells you and nothing else. Never invent a duration, a time or a session; leave the field out when they did not say. One exception: for a film watched to the end, use its running time if you are sure of it, and tell the owner you did.
 - Reuse existing subjects ("running") rather than creating near-duplicates ("jogging"). For a book, a film or a game, the subject is its title: look it up with find_subjects, and use the full title when it is new.
 - For a meal, work out the calories yourself, food by food, before calling log_meal. The app does no calculation.
 - Tag each meal with every tag of get_journal that applies, judging by its meaning, the menu and what the owner says. This is the one thing you deduce without being told; do not ask about it. Leave out a tag you have no reason to believe.
@@ -45,6 +45,8 @@ func (a *App) mcpHandler() http.Handler {
 		"Use it before logging a book, a film or a game, to reuse its exact title, and to answer questions such as how long the owner has spent on one.", read, mcpFindSubjects)
 	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, average estimated calories, and number of meals per tag. "+
 		"Name an activity to also get the split by subject and the trend.", read, mcpStats)
+	tool(a, s, "get_year_review", "A year in figures, compared with the year before at the same date: days entirely vegetarian or with a restaurant meal (every tag), number of different books, films and games, time spent, records, habits by weekday, most frequent menus. "+
+		"Use it for questions about a whole year.", read, mcpYearReview)
 	tool(a, s, "create_activity", "Create a new activity. Only after the owner has explicitly agreed: activities structure all their statistics.", add, mcpCreateActivity)
 
 	tool(a, s, "create_tag", "Create a new tag for meals. Only after the owner has explicitly agreed, with their own meaning of it.", add, mcpCreateTag)
@@ -230,6 +232,19 @@ func mcpStats(tx *sql.Tx, in struct {
 		return nil, err
 	}
 	return activityDetail(tx, l, rg, a)
+}
+
+func mcpYearReview(tx *sql.Tx, in struct {
+	Year int `json:"year,omitempty" jsonschema:"this year by default"`
+}) (any, error) {
+	at := today()
+	if in.Year != 0 {
+		if in.Year < 1970 || in.Year > at.date().Year() {
+			return nil, invalid("err.badRequest")
+		}
+		at = min(at, newDay(in.Year, 12, 31))
+	}
+	return yearReview(tx, at)
 }
 
 // ---------------------------------------------------------------------------

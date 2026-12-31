@@ -31,6 +31,9 @@ reasons behind the structuring choices are in [adr](adr).
 - Meals: Estimated calories per Day, and the average over Counted days, saying how many there are. The
   current week shows the last seven Days instead, too short as it is.
 - Share of the Meals that carry each Tag.
+- Review of a year, next to the year before at the same date: total time, active Days, number of
+  different books, films and games and how many are new, records, habits by weekday, Whole days of each
+  Tag, average Estimated calories by Slot and by Tag, most frequent Menus.
 - Year calendar with one square per Day. Under every view, a month calendar: choosing a Day shows its
   Entries, which can be corrected there. There is no separate list of Entries.
 
@@ -43,6 +46,7 @@ reasons behind the structuring choices are in [adr](adr).
 - It deduces the Tags of a Meal from their meaning, without asking, among the existing ones only. This
   is the exception to the rule that it logs only what it is told.
 - It can search the Subjects with their totals, to reuse a title or to say how long was spent on it.
+- For a film watched to the end, it may use the running time when it is sure of it, and says so.
 - It works out Estimated calories before calling the tool
   ([ADR 1](adr/0001-the-agent-estimates-calories.md)). It never invents a time or a duration.
 - The app tells it today's Day. Each time it logs something, it gets back what that Day already
@@ -59,5 +63,5 @@ reasons behind the structuring choices are in [adr](adr).
 
 ## Not in v1
 
-Goals, streaks, reminders. Food database, photos of meals. Custom measures such as distance or pages.
+Goals, streaks to keep up, reminders: the Review only recalls the longest run of the past. Food database, photos of meals. Custom measures such as distance or pages.
 Reading lists or finished books. Several people. Offline use. Import.
