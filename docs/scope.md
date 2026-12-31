@@ -12,26 +12,31 @@ reasons behind the structuring choices are in [adr](adr).
   frequency, not in the time spent.
 - A Meal has a Slot, a Menu, and optional Estimated calories with their Breakdown. No protein,
   carbohydrate or fat. The Agent has to give both; they are optional by hand.
-- Sport, music and reading exist from the start. The Owner can add, rename and archive Activities,
+- Sport, music, reading, films and video games exist from the start. The Owner can add, rename and archive Activities,
   and merge two Subjects.
+- Typing a Subject searches the ones already used in the Activity, by words in any order, without case
+  or accents, and shows the time spent on each.
 - Any past Day is accepted, never a future one.
 - A deleted Entry can be restored for 30 days.
 
 ## Statistics
 
 - By week, month or year, current or past. One view for everything, one per Activity, one for Meals.
+- One page per Subject, since the start: total time, Sessions, first and last Day.
 - Per Activity: Sessions and time against the Usual pace, days since the last Session, trend, split by
   Subject.
 - The Usual pace leaves out the periods the journal does not cover; without any, nothing is compared.
 - Meals: Estimated calories per Day, and the average over Counted days, saying how many there are. The
   current week shows the last seven Days instead, too short as it is.
-- Year calendar with one square per Day, and month calendar with the detail of a Day.
+- Year calendar with one square per Day. Under every view, a month calendar: choosing a Day shows its
+  Entries, which can be corrected there. There is no separate list of Entries.
 
 ## MCP
 
 - The Agent can log, correct, delete and restore an Entry, and read Entries and statistics.
 - When it corrects a Menu, it has to work out the Estimated calories again.
 - It can create an Activity, once the Owner has agreed. It cannot archive, delete or merge.
+- It can search the Subjects with their totals, to reuse a title or to say how long was spent on it.
 - It works out Estimated calories before calling the tool
   ([ADR 1](adr/0001-the-agent-estimates-calories.md)). It never invents a time or a duration.
 - The app tells it today's Day. Each time it logs something, it gets back what that Day already

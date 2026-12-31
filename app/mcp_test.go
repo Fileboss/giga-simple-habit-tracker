@@ -56,7 +56,7 @@ func use(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) (
 func TestAgentLogsADay(t *testing.T) {
 	h := newHarness(t)
 	s := h.agent()
-	if j, _ := use(t, s, "get_journal", nil); j["today"] != "2026-12-31" || j["weekday"] != "Thursday" || len(j["activities"].([]any)) != 3 {
+	if j, _ := use(t, s, "get_journal", nil); j["today"] != "2026-12-31" || j["weekday"] != "Thursday" || len(j["activities"].([]any)) != 5 {
 		t.Fatalf("%v", j)
 	}
 	r, refusal := use(t, s, "log_session", map[string]any{"activity": "sport", "subject": "Running", "minutes": 40, "day": "2026-12-30"})
@@ -82,10 +82,17 @@ func TestAgentLogsADay(t *testing.T) {
 	if e := r["entry"].(map[string]any); refusal != "" || e["minutes"] != nil || e["note"] != "sore legs" || e["subject"] != "Running" || e["source"] != "agent" {
 		t.Errorf("%v %s", r, refusal)
 	}
+	use(t, s, "log_session", map[string]any{"activity": "Video games", "subject": "Age of Empires II", "minutes": 272})
+	if r, refusal = use(t, s, "find_subjects", map[string]any{"search": "age empire"}); refusal != "" || len(r["subjects"].([]any)) != 1 {
+		t.Fatalf("%v %s", r, refusal)
+	}
+	if x := r["subjects"].([]any)[0].(map[string]any); x["name"] != "Age of Empires II" || x["activity"] != "Video games" || x["minutes"] != 272.0 {
+		t.Errorf("%v", x)
+	}
 	if r, _ = use(t, s, "list_entries", map[string]any{"from": "2026-12-01", "activity": "Sport"}); len(r["entries"].([]any)) != 2 {
 		t.Errorf("%v", r)
 	}
-	if r, _ = use(t, s, "get_stats", map[string]any{"period": "month"}); len(r["activities"].([]any)) != 3 {
+	if r, _ = use(t, s, "get_stats", map[string]any{"period": "month"}); len(r["activities"].([]any)) != 5 {
 		t.Errorf("%v", r)
 	}
 	if r, _ = use(t, s, "get_stats", map[string]any{"activity": "Sport"}); len(r["subjects"].([]any)) != 2 {
@@ -123,7 +130,7 @@ func TestAgentRefusals(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"log_session", map[string]any{"activity": "Drawing"}, "Sport, Music, Reading"},
+		{"log_session", map[string]any{"activity": "Drawing"}, "Sport, Music, Reading, Films, Video games"},
 		{"log_session", map[string]any{"activity": "Sport", "day": "2027-01-01"}, "today is 2026-12-31"},
 		{"log_session", map[string]any{"activity": "Sport", "day": "yesterday"}, "YYYY-MM-DD"},
 		{"delete_entry", map[string]any{"id": 99}, "Not found"},

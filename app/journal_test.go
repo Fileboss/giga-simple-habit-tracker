@@ -11,7 +11,7 @@ import (
 func TestFirstActivities(t *testing.T) {
 	h := newHarness(t)
 	as, err := activities(h.db)
-	if err != nil || len(as) != 3 || as[0].Name != "Sport" || as[2].Name != "Reading" || as[2].Color != 2 {
+	if err != nil || len(as) != 5 || as[0].Name != "Sport" || as[4].Name != "Video games" || as[4].Color != 4 {
 		t.Fatalf("%+v %v", as, err)
 	}
 }
@@ -28,6 +28,29 @@ func TestSubjectsIgnoreCaseAndAccents(t *testing.T) {
 	as, _ := activities(h.db)
 	if len(as[0].Subjects) != 1 || as[0].Subjects[0].Sessions != 4 || len(as[1].Subjects) != 1 {
 		t.Errorf("%+v", as)
+	}
+}
+
+func TestSubjectTotalsAndSearch(t *testing.T) {
+	h := newHarness(t)
+	h.session("2026-03-02", 5, "Age of Empires II", 200)
+	h.session("2026-12-30", 5, "age of empires ii", 72)
+	h.session("2026-12-31", 5, "Age of Empires II", 0)
+	trashed := h.session("2026-12-31", 5, "Age of Empires II", 500)
+	h.tx(func(tx *sql.Tx) error { _, err := deleteEntry(tx, trashed.ID); return err })
+	h.session("2026-12-31", 4, "Amélie", 120)
+	as, _ := activities(h.db)
+	s := as[4].Subjects[0]
+	if s.Sessions != 3 || s.Minutes != 272 || s.Untimed != 1 || *s.FirstDay != d("2026-03-02") || *s.LastDay != d("2026-12-31") {
+		t.Errorf("%+v", s)
+	}
+	for search, want := range map[string]bool{"": true, "age empire": true, "EMPIRES age": true, "age of mythology": false} {
+		if s.matches(search) != want {
+			t.Errorf("%q: %v", search, !want)
+		}
+	}
+	if !as[3].Subjects[0].matches("amelie") {
+		t.Error("accents count")
 	}
 }
 

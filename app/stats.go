@@ -69,6 +69,22 @@ func loadLedger(q querier) (*ledger, error) {
 	return l, err
 }
 
+// subjectLedger is the ledger of a single subject, filed under activity 0.
+func subjectLedger(q querier, subject int64) (*ledger, error) {
+	l := &ledger{today: today(), sessions: map[int64]map[Day]tally{0: {}}}
+	l.first = l.today
+	return l, each(q, func(r *sql.Rows) error {
+		var d Day
+		var t tally
+		if err := r.Scan(&d, &t.Sessions, &t.Minutes); err != nil {
+			return err
+		}
+		l.sessions[0][d] = t
+		l.first = min(l.first, d)
+		return nil
+	}, `SELECT day, COUNT(*), COALESCE(SUM(minutes), 0) FROM entries WHERE subject_id = ? AND deleted_at IS NULL GROUP BY day`, subject)
+}
+
 func (l *ledger) sum(activity int64, from, to Day) tally {
 	var t tally
 	days := l.sessions[activity]
@@ -101,6 +117,14 @@ func (l *ledger) calories(from, to Day) (average *int, counted int) {
 // ---------------------------------------------------------------------------
 // Usual pace
 
+func firstDay[V any](days map[Day]V, none Day) Day {
+	first := none
+	for d := range days {
+		first = min(first, d)
+	}
+	return first
+}
+
 // stretch is an inclusive range of days.
 type stretch struct{ from, to Day }
 
@@ -108,13 +132,14 @@ type stretch struct{ from, to Day }
 var usualPeriods = map[Period]int{Week: 4, Month: 3, Year: 1}
 
 // usualStretches returns the earlier stretches the period [from, through] is compared with: the
-// same days of the previous periods, so that a Monday is not compared with whole weeks. Periods
-// the journal does not really cover are left out: it must have started in their first quarter.
-func (l *ledger) usualStretches(p Period, from, through Day) []stretch {
+// same days of the previous periods, so that a Monday is not compared with whole weeks. A period
+// counts only if what is compared had begun by its first quarter: before the first session of an
+// activity there is no pace, not a pace of zero.
+func usualStretches(first Day, p Period, from, through Day) []stretch {
 	var out []stretch
 	for i := 1; i <= usualPeriods[p]; i++ {
 		f := p.shift(from, -i)
-		if l.first > f+(p.end(f)-f+1)/4 {
+		if first > f+(p.end(f)-f+1)/4 {
 			break
 		}
 		out = append(out, stretch{f, p.sameStage(from, through, f)})
@@ -129,7 +154,7 @@ type Usual struct {
 }
 
 func (l *ledger) usual(activity int64, p Period, from, through Day) *Usual {
-	ss := l.usualStretches(p, from, through)
+	ss := usualStretches(firstDay(l.sessions[activity], l.today), p, from, through)
 	if len(ss) == 0 {
 		return nil
 	}
@@ -227,7 +252,7 @@ func (l *ledger) mealStats(r PeriodRange) MealStats {
 	m := MealStats{Days: int(r.Through - r.From + 1)}
 	m.Average, m.CountedDays = l.calories(r.From, r.To)
 	m.Last7, m.Last7Counted = l.calories(l.today-7, l.today-1)
-	if ss := l.usualStretches(r.Period, r.From, r.To); len(ss) > 0 {
+	if ss := usualStretches(firstDay(l.meals, l.today), r.Period, r.From, r.To); len(ss) > 0 {
 		// Previous periods touch each other: one average over all their counted days.
 		m.UsualAverage, _ = l.calories(ss[len(ss)-1].from, ss[0].to)
 	}

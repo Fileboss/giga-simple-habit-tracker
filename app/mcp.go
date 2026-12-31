@@ -15,12 +15,12 @@ import (
 // part of the product: they are what makes the agent estimate calories before logging a meal, ask
 // before creating an activity, and notice duplicates.
 
-const mcpInstructions = `This is the owner's personal journal: the meals they ate and the sessions they spent on their activities (sport, music, reading...). It records what was actually done, never plans.
+const mcpInstructions = `This is the owner's personal journal: the meals they ate and the sessions they spent on their activities (sport, music, reading, films, video games...). It records what was actually done, never plans.
 
 - Call get_journal first: it gives today's date, the activities and the subjects already in use.
 - A day ends at 4 a.m.: something done at 1 a.m. belongs to the day before.
 - Log what the owner tells you and nothing else. Never invent a duration, a time or a session; leave the field out when they did not say.
-- Reuse existing subjects ("running") rather than creating near-duplicates ("jogging").
+- Reuse existing subjects ("running") rather than creating near-duplicates ("jogging"). For a book, a film or a game, the subject is its title: look it up with find_subjects, and use the full title when it is new.
 - For a meal, work out the calories yourself, food by food, before calling log_meal. The app does no calculation.
 - After logging, look at other_entries_that_day. If the same thing was already there, tell the owner and delete the duplicate you just added.
 - Write menus, subjects and notes in the owner's language.`
@@ -40,6 +40,8 @@ func (a *App) mcpHandler() http.Handler {
 	tool(a, s, "delete_entry", "Delete an entry. It can be restored for 30 days.", change, mcpDeleteEntry)
 	tool(a, s, "restore_entry", "Restore a deleted entry.", change, mcpRestoreEntry)
 	tool(a, s, "list_entries", "List entries between two days, latest first.", read, mcpListEntries)
+	tool(a, s, "find_subjects", "Search the titles and subjects already in the journal, with the sessions and minutes spent on each since the start. "+
+		"Use it before logging a book, a film or a game, to reuse its exact title, and to answer questions such as how long the owner has spent on one.", read, mcpFindSubjects)
 	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, and average estimated calories. "+
 		"Name an activity to also get the split by subject and the trend.", read, mcpStats)
 	tool(a, s, "create_activity", "Create a new activity. Only after the owner has explicitly agreed: activities structure all their statistics.", add, mcpCreateActivity)
@@ -125,6 +127,38 @@ func subjectNames(a Activity) []string {
 		names = append(names, s.Name)
 	}
 	return names
+}
+
+type foundSubject struct {
+	Activity string `json:"activity"`
+	Subject
+}
+
+func mcpFindSubjects(tx *sql.Tx, in struct {
+	Search   string `json:"search,omitempty" jsonschema:"words of the title, in any order; case and accents do not matter. Everything when empty."`
+	Activity string `json:"activity,omitempty" jsonschema:"only this activity"`
+}) (any, error) {
+	const limit = 50
+	as, err := activities(tx)
+	if err != nil {
+		return nil, err
+	}
+	if in.Activity != "" {
+		a, err := activityByName(tx, in.Activity)
+		if err != nil {
+			return nil, err
+		}
+		as = []Activity{a}
+	}
+	found := []foundSubject{}
+	for _, a := range as {
+		for _, s := range a.Subjects {
+			if s.matches(in.Search) {
+				found = append(found, foundSubject{a.Name, s})
+			}
+		}
+	}
+	return map[string]any{"subjects": found[:min(len(found), limit)], "truncated": len(found) > limit}, nil
 }
 
 func mcpListEntries(tx *sql.Tx, in struct {
@@ -222,7 +256,7 @@ func mcpSave(tx *sql.Tx, id int64, in EntryInput) (any, error) {
 
 func mcpLogSession(tx *sql.Tx, in struct {
 	Activity string `json:"activity" jsonschema:"name of an existing activity, such as Sport"`
-	Subject  string `json:"subject,omitempty" jsonschema:"what it was about, in a word or a title: running, guitar, Dune. Reuse an existing subject when there is one."`
+	Subject  string `json:"subject,omitempty" jsonschema:"what it was about, in a word or a title: running, guitar, Dune, Age of Empires II. Reuse an existing subject when there is one."`
 	Minutes  *int   `json:"minutes,omitempty" jsonschema:"duration in minutes; leave out when unknown"`
 	Day      string `json:"day,omitempty" jsonschema:"YYYY-MM-DD; today by default, never in the future"`
 	Time     string `json:"time,omitempty" jsonschema:"start time HH:MM; leave out when unknown"`

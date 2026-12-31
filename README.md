@@ -1,12 +1,12 @@
 # giga-simple-habit-tracker
 
-A self-hosted journal of what you actually do: meals, sport, music, reading. You tell your AI agent,
+A self-hosted journal of what you actually do: meals, sport, music, books, films, video games. You tell your AI agent,
 it logs it through [MCP](https://modelcontextprotocol.io), and the web app shows the statistics.
 One Go binary, one SQLite file, a ~19 MB image, a few MB of RAM.
 
 [Version française](README.fr.md)
 
-![This week: sessions and time for sport, music and reading compared with the usual pace, average calories, then the entries of each day](docs/screenshots/overview.png)
+![This week: sessions and time per activity compared with the usual pace, average calories, then the calendar of the month with the entries of the chosen day](docs/screenshots/overview.png)
 
 > “I had a raclette with 4 potatoes last night, then ran for half an hour.”
 
@@ -15,15 +15,17 @@ and tells you if that dinner was already logged.
 
 | | |
 |---|---|
-| ![Sport in December: 12 sessions, 12 hours, trend by month, split by subject, year calendar](docs/screenshots/activity.png) | <img src="docs/screenshots/phone.png" width="300" alt="Month calendar on a phone: one bar per activity and the calories of each day"> |
+| ![Video games: time by month, and hours spent on each title since the start](docs/screenshots/activity.png) | <img src="docs/screenshots/phone.png" width="300" alt="Month calendar on a phone: one bar per activity and the calories of each day"> |
 
 ## Features
 
 - **Two kinds of entries**: sessions (activity, subject, duration) and meals (menu, calories
   estimated by the agent, with its working).
 - **Statistics by week, month and year**: compared with your own usual pace at the same stage of the
-  previous periods, trend, split by subject, year calendar, month calendar.
-- **Your activities**: sport, music and reading to start with; add, rename, archive, merge subjects.
+  previous periods, trend, year and month calendars.
+- **Time per title**: 6 h 30 on *The Lord of the Rings*, 18 h on *Age of Empires II*. Existing titles are
+  proposed as you type, and the agent looks them up, so that a title is not entered twice.
+- **Your activities**: sport, music, reading, films and video games to start with; add, rename, archive, merge subjects.
 - **Everything can be corrected by hand**, and a deleted entry restored for 30 days.
 - **Your data stays yours**: no outgoing connection, JSON export.
 - Installable on a phone, light and dark, English or French, amd64, arm64 and arm/v7.
@@ -82,6 +84,7 @@ must be able to reach the app; the app can stay on a private network.
 | `log_session`, `log_meal` | log what was done; a meal needs its calories and their working |
 | `update_entry`, `delete_entry`, `restore_entry` | correct |
 | `list_entries`, `get_stats` | read |
+| `find_subjects` | search titles, with the time spent on each |
 | `create_activity` | after asking you |
 
 ## Configuration

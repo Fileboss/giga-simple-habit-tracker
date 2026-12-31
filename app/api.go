@@ -24,6 +24,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	get("/api/stats", apiStats)
 	get("/api/stats/meals", apiMealStats)
 	get("/api/stats/activities/{id}", apiActivityStats)
+	get("/api/stats/subjects/{id}", apiSubjectStats)
 	get("/api/days", apiDays)
 	get("/api/entries", apiEntries)
 	write("POST /api/entries", apiSaveEntry)
@@ -258,6 +259,35 @@ func apiActivityStats(tx *sql.Tx, r *http.Request) (any, error) {
 	return activityDetail(tx, l, rg, a)
 }
 
+// apiSubjectStats: one book, one game, one sport since the start, and its twelve last months.
+func apiSubjectStats(tx *sql.Tx, r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	as, err := activities(tx)
+	if err != nil {
+		return nil, err
+	}
+	l, err := subjectLedger(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range as {
+		for _, s := range a.Subjects {
+			if s.ID != id {
+				continue
+			}
+			last := l.today
+			if s.LastDay != nil {
+				last = *s.LastDay
+			}
+			return map[string]any{"activity_id": a.ID, "subject": s, "through": last, "trend": l.trend(0, l.rangeOf(Month, last), 12)}, nil
+		}
+	}
+	return nil, errNotFound
+}
+
 func apiMealStats(tx *sql.Tx, r *http.Request) (any, error) {
 	l, rg, err := queryRange(tx, r)
 	if err != nil {
@@ -330,8 +360,7 @@ func apiEntries(tx *sql.Tx, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	activity, _ := strconv.ParseInt(r.FormValue("activity"), 10, 64)
-	return entries(tx, entryFilter{From: from, To: to, Kind: r.FormValue("kind"), Activity: activity})
+	return entries(tx, entryFilter{From: from, To: to})
 }
 
 func apiSaveEntry(tx *sql.Tx, r *http.Request) (any, error) {

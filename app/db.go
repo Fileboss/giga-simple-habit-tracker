@@ -76,7 +76,7 @@ func migrate(db *sql.DB) error {
 				return err
 			}
 			if i == 0 {
-				for _, key := range []string{"activity.sport", "activity.music", "activity.reading"} {
+				for _, key := range []string{"activity.sport", "activity.music", "activity.reading", "activity.films", "activity.games"} {
 					if _, err := createActivity(tx, T(key)); err != nil {
 						return err
 					}

@@ -35,6 +35,7 @@ const weekday = (d) => (toDate(d).getUTCDay() + 6) % 7; // Monday is 0
 const fmt = (d, o) => new Intl.DateTimeFormat(LANG, { timeZone: 'UTC', ...o }).format(toDate(d));
 const shortDay = (d) => fmt(d, { day: 'numeric', month: 'short' });
 const monthName = (d) => cap(fmt(d, { month: 'long', year: 'numeric' }));
+const startOfMonth = (d) => d.slice(0, 8) + '01';
 const monthLetter = (d) => fmt(d, { month: 'narrow' });
 const endOfMonth = (d) => { const t = toDate(d); return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0, 12)).toISOString().slice(0, 10); };
 function dayName(d) {
@@ -66,7 +67,8 @@ const get = (path, params) => api('GET', path + (params ? '?' + new URLSearchPar
 
 let state = null;   // activities, today: shared by every view
 let data = {};      // what the current view has loaded
-const ui = { edit: null, draft: null, picked: null, window: 0, token: null, open: new Set() };
+// picked and month: the day and the month chosen in the calendar, when they are not the period's own.
+const ui = { edit: null, draft: null, picked: null, month: null, token: null, open: new Set(), sinceStart: false };
 
 function route() {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
@@ -77,33 +79,25 @@ function link(changes) {
   const r = { ...route(), ...changes }, q = new URLSearchParams();
   if (r.p !== 'week') q.set('p', r.p);
   if (r.at && r.at < state.today) q.set('at', r.at);
-  return '#/' + (r.view === 'overview' ? '' : r.view) + (r.view === 'activity' ? '/' + r.id : '') + (q.size ? '?' + q : '');
+  return '#/' + (r.view === 'overview' ? '' : r.view) + (r.id && (r.view === 'activity' || r.view === 'subject') ? '/' + r.id : '') + (q.size ? '?' + q : '');
 }
 const go = (changes) => { location.hash = link(changes); };
-
-/** Days of entries shown before "show more". */
-const firstWindow = (r) => r.view === 'activity' ? 366 : 7;
 
 let loading = 0;
 async function load() {
   const turn = ++loading, r = route();
   try {
     const s = await get('/api/state');
-    const at = r.at && r.at < s.today ? r.at : s.today, range = { period: r.p, at };
-    const year = { from: at.slice(0, 4) + '-01-01', to: at.slice(0, 4) + '-12-31' };
-    const list = (d, extra) => { const from = addDays(d.through, 1 - (ui.window || firstWindow(r))); return get('/api/entries', { from: from > d.from ? from : d.from, to: d.to, ...extra }); };
-    const next = {};
+    const at = r.at && r.at < s.today ? r.at : s.today, next = {};
     if (r.view === 'settings') next.trash = await get('/api/entries', { trash: 1 });
-    else if (r.view === 'calendar') {
-      const day = ui.picked && ui.picked.slice(0, 7) === at.slice(0, 7) ? ui.picked : at;
-      ui.picked = day;
-      [next.stats, next.days, next.entries] = await Promise.all([get('/api/stats', { period: 'month', at }), get('/api/days', year), get('/api/entries', { from: day, to: day })]);
-    } else {
-      const activity = r.view === 'activity', meals = r.view === 'meals';
-      const path = activity ? '/api/stats/activities/' + r.id : meals ? '/api/stats/meals' : '/api/stats';
-      [next.stats, next.days] = await Promise.all([get(path, range), activity || meals ? get('/api/days', year) : null]);
-      next.entries = await list(next.stats, activity ? { activity: r.id } : meals ? { kind: 'meal' } : {});
-      if (ui.picked) next.picked = await get('/api/entries', { from: ui.picked, to: ui.picked });
+    else {
+      const path = r.view === 'activity' || r.view === 'subject' ? (r.view === 'subject' ? '/api/stats/subjects/' : '/api/stats/activities/') + r.id : r.view === 'meals' ? '/api/stats/meals' : '/api/stats';
+      next.stats = await get(path, { period: r.p, at });
+      const through = next.stats.through, year = through.slice(0, 4), month = ui.month || startOfMonth(through), end = endOfMonth(month);
+      next.month = month;
+      next.day = ui.picked || (through >= month && through <= end ? through : end < s.today ? end : s.today);
+      [next.monthDays, next.entries, next.days] = await Promise.all([get('/api/days', { from: month, to: end }), get('/api/entries', { from: next.day, to: next.day }),
+        r.view === 'overview' || r.view === 'subject' ? null : get('/api/days', { from: year + '-01-01', to: year + '-12-31' })]);
     }
     if (turn !== loading) return; // another view was asked for meanwhile
     state = s; data = next;
@@ -130,9 +124,11 @@ function say(text, action = '') {
 
 function paint(root) { for (const el of root.querySelectorAll('[data-s]')) el.style.cssText = el.dataset.s; }
 
-const VIEWS = { overview, activity, meals, calendar, settings };
+const VIEWS = { overview, activity, subject, meals, settings };
 
+let shownPage = '';
 function render() {
+  shownPage = route().view + route().id;
   const r = route(), active = document.activeElement, keep = active && app.contains(active) && active.dataset.act ? { ...active.dataset } : null;
   const scroll = document.querySelector('.heatwrap')?.scrollLeft;
   app.innerHTML = (VIEWS[r.view] || overview)(r);
@@ -149,15 +145,16 @@ const ACT = (id) => state.activities.find((a) => a.id === id);
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
 
 function header(r) {
-  const tab = (view, name, id) => `<a href="${link({ view, id })}" ${r.view === view && r.id === (id || 0) ? 'aria-current="page"' : ''}>${esc(name)}</a>`;
+  const inSubject = r.view === 'subject' && data.stats.activity_id;
+  const tab = (view, name, id) => `<a href="${link({ view, id })}" ${view === (inSubject ? 'activity' : r.view) && (id || 0) === (inSubject || r.id) ? 'aria-current="page"' : ''}>${esc(name)}</a>`;
   return `<div class="head"><h1>${esc(document.title)}</h1><div class="right"><a class="icon" href="#/settings" aria-label="${m('settings')}">${GEAR}</a><button class="main" data-act="new">${m('add')}</button></div></div>
-    <nav class="chips">${tab('overview', m('overview'))}${state.activities.filter((a) => !a.archived || (r.view === 'activity' && r.id === a.id)).map((a) => tab('activity', a.name, a.id)).join('')}${tab('meals', m('meals'))}${tab('calendar', m('calendar'))}</nav>`;
+    <nav class="chips">${tab('overview', m('overview'))}${state.activities.filter((a) => !a.archived || (inSubject || r.view === 'activity' && r.id) === a.id).map((a) => tab('activity', a.name, a.id)).join('')}${tab('meals', m('meals'))}</nav>`;
 }
-function period(s, choose = true) {
+function period(s) {
   const name = s.period === 'year' ? s.from.slice(0, 4) : s.period === 'month' ? monthName(s.from) : s.current ? m('thisWeek')
     : cap(new Intl.DateTimeFormat(LANG, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).formatRange(toDate(s.from), toDate(s.to)));
   return `<div class="period"><div class="nav"><button data-act="shift" data-d="${addDays(s.from, -1)}" data-n="-1" aria-label="${m('previous')}">‹</button><h2>${name}</h2><button data-act="shift" data-d="${addDays(s.to, 1)}" data-n="1" aria-label="${m('next')}" ${s.current ? 'disabled' : ''}>›</button></div>
-    ${choose ? `<div class="seg">${['week', 'month', 'year'].map((p) => `<button data-act="period" data-k="${p}" aria-pressed="${s.period === p}">${m(p)}</button>`).join('')}</div>` : ''}</div>${ui.edit === 'new' ? form(ui.draft) : ''}`;
+    <div class="seg">${['week', 'month', 'year'].map((p) => `<button data-act="period" data-k="${p}" aria-pressed="${s.period === p}">${m(p)}</button>`).join('')}</div></div>${ui.edit === 'new' ? form(ui.draft) : ''}`;
 }
 
 /** Bars from the same baseline. Items: { v, dim, tip, t (label under the bar) }. */
@@ -196,7 +193,7 @@ function heat(year, c, level) {
   for (let d = first; d <= last; d = addDays(d, 1)) {
     const at = daysBetween(first, d) + offset, { cls = '', text } = level(byDay.get(d));
     const name = cap(fmt(d, { weekday: 'short', day: 'numeric', month: 'long' }));
-    h += `<button data-act="pick" data-d="${d}" class="${cls} ${ui.picked === d ? 'sel' : ''}" data-s="grid-area:${at % 7 + 2}/${Math.floor(at / 7) + 1}" data-tip="${esc(name + '\n' + text)}" aria-label="${esc(name + ', ' + text)}"></button>`;
+    h += `<button data-act="pick" data-d="${d}" class="${cls} ${data.day === d ? 'sel' : ''}" data-s="grid-area:${at % 7 + 2}/${Math.floor(at / 7) + 1}" data-tip="${esc(name + '\n' + text)}" aria-label="${esc(name + ', ' + text)}"></button>`;
   }
   return `<div class="heatwrap" data-s="${c}"><div class="heat">${h}</div></div><div class="scale" data-s="${c}">${m('less')} <i></i>${[1, 2, 3, 4].map((l) => `<i class="l${l}"></i>`).join('')} ${m('moreScale')}</div>`;
 }
@@ -212,35 +209,42 @@ const sessionText = (s) => `${s.subject || ACT(s.activity_id)?.name || ''} ${s.m
 // ---------------------------------------------------------------------------
 // Entries and their form
 
-/** One entry. On its activity's page the day replaces the name of the activity. */
-function entry(e, { trash = false, dated = false } = {}) {
+function entry(e, trash = false) {
   if (ui.edit === e.id) return form(ui.draft);
   const s = e.kind === 'session';
-  const sub = [dated ? dayName(e.day) : s ? e.activity : m(e.slot), e.time, e.note, e.breakdown].filter(Boolean).map(esc).join(' · ');
+  const sub = [trash && dayName(e.day), s ? e.activity : m(e.slot), e.time, e.note, e.breakdown].filter(Boolean).map(esc).join(' · ');
   const body = `<span class="t"><span class="dot"></span>${esc(s ? e.subject || e.activity : e.menu)}</span>
     <span class="v num">${s ? (e.minutes ? dur(e.minutes) : m('untimed')) : e.estimated_calories == null ? m('notEstimated') : kcal(e.estimated_calories)}</span><span class="sub">${sub}</span>`;
   const c = s ? color(ACT(e.activity_id)?.color ?? 0) : '--c:var(--meal)';
   return trash ? `<div class="entry" data-s="${c}">${body}<button class="plain small" data-act="restore" data-id="${e.id}">${m('restore')}</button></div>`
     : `<button class="entry" data-act="edit" data-id="${e.id}" data-s="${c}">${body}</button>`;
 }
-const day = (d, list) => `<div class="daygroup"><h3>${dayName(d)}</h3>${list.map((e) => entry(e)).join('') || `<p class="soft small">${m('nothing')}</p>`}</div>`;
 
-function entryList(s) {
-  const groups = Map.groupBy(data.entries, (e) => e.day), shown = ui.window || firstWindow(route());
-  const more = addDays(s.through, 1 - shown) > s.from && s.from <= state.today && addDays(s.through, 1 - shown) > state.first_day;
-  const dated = route().view === 'activity';
-  return `<section><h2>${m('entries')}</h2>${(dated ? data.entries.map((e) => entry(e, { dated })) : [...groups].map(([d, l]) => day(d, l))).join('') || `<p class="soft">${m('nothingPeriod')}</p>`}
-    ${more ? `<div class="row daygroup"><button class="plain" data-act="more">${m('more')}</button></div>` : ''}</section>`;
+/** The month, one cell per day, and the entries of the chosen day. sessions says which ones the
+ * cells show, food whether they show calories. */
+function calendar(s, { sessions = () => true, food: showFood = true } = {}) {
+  const byDay = new Map(data.monthDays.map((d) => [d.day, d])), end = endOfMonth(data.month);
+  let cells = '';
+  for (let d = data.month; d <= end; d = addDays(d, 1)) {
+    const x = byDay.get(d), l = (x?.sessions || []).filter(sessions), food = x?.calories && showFood;
+    const text = [...l.map(sessionText), food ? mealLevel(x).text : ''].filter(Boolean).join('\n') || m('nothing');
+    const inWeek = s.period === 'week' && d >= s.from && d <= s.to;
+    cells += `<button data-act="pick" data-d="${d}" class="${d === data.day ? 'sel' : ''} ${inWeek ? 'in' : ''}" ${d === data.month ? `data-s="grid-column:${weekday(d) + 1}"` : ''} ${d > state.today ? 'disabled' : `data-tip="${esc(dayName(d) + '\n' + text)}" aria-label="${esc(dayName(d) + ', ' + text)}"`}>
+      <span class="d num">${+d.slice(8)}</span>${l.slice(0, 5).map((e) => `<i data-s="${color(ACT(e.activity_id)?.color ?? 0)};width:${Math.min(100, 18 + (e.minutes || 0) * .82)}%"></i>`).join('')}<span class="k num ${x?.counted ? '' : 'dim'}">${food ? num(x.calories) : ''}</span></button>`;
+  }
+  const monday = addDays(state.today, -weekday(state.today));
+  return `<section><div class="nav"><button data-act="month" data-d="${startOfMonth(addDays(data.month, -1))}" data-n="-1" aria-label="${m('previous')}">‹</button><h2>${monthName(data.month)}</h2><button data-act="month" data-d="${addDays(end, 1)}" data-n="1" aria-label="${m('next')}" ${end >= state.today ? 'disabled' : ''}>›</button></div>
+    <div class="bgrid"><div class="cal">${Array.from({ length: 7 }, (_, i) => `<span class="dow">${fmt(addDays(monday, i), { weekday: 'short' })}</span>`).join('')}${cells}</div>
+    <div class="day"><h3>${dayName(data.day)}</h3>${data.entries.map((e) => entry(e)).join('') || `<p class="soft small">${m('nothing')}</p>`}</div></div></section>`;
 }
-const picked = () => ui.picked && data.picked ? day(ui.picked, data.picked) : '';
 
 function form(e) {
-  const s = e.kind === 'session', a = ACT(e.activity_id);
+  const s = e.kind === 'session';
   const field = (label, html, cls = '') => `<label class="${cls}">${label}${html}</label>`;
   return `<form class="edit" data-form="entry">
     ${field(m('type'), `<select name="type">${state.activities.filter((x) => !x.archived || x.id === e.activity_id).map((x) => `<option value="${x.id}" ${s && x.id === e.activity_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="meal" ${s ? '' : 'selected'}>${m('meal')}</option></select>`)}
     ${field(m('date'), `<input type="date" name="day" required max="${state.today}" value="${e.day}">`)}
-    ${s ? `${field(m('subject'), `<input name="subject" maxlength="80" list="subjects" autocomplete="off" value="${esc(e.subject)}"><datalist id="subjects">${(a?.subjects || []).map((x) => `<option>${esc(x.name)}</option>`).join('')}</datalist>`)}
+    ${s ? `<div class="combo"><label for="subject">${m('subject')}</label><input id="subject" name="subject" maxlength="80" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="options" value="${esc(e.subject)}"><ul id="options" role="listbox" hidden></ul></div>
       ${field(m('minutes'), `<input name="minutes" type="number" inputmode="numeric" min="1" max="1440" value="${e.minutes ?? ''}">`)}`
     : `${field(m('slot'), `<select name="slot">${SLOTS.map((x) => `<option value="${x}" ${e.slot === x ? 'selected' : ''}>${m(x)}</option>`).join('')}</select>`)}
       ${field(m('calories'), `<input name="calories" type="number" inputmode="numeric" min="0" max="20000" value="${e.calories ?? ''}">`)}
@@ -270,6 +274,7 @@ function openForm(draft, id) {
 
 /** "usually 1.3 sessions, 56 min by now". Empty while the journal is too young to compare. */
 const usually = (s, current) => s.usual_pace_at_this_stage ? m(current ? 'usualStage' : 'usual', { v: `${m('sessions', { n: s.usual_pace_at_this_stage.sessions })}, ${dur(s.usual_pace_at_this_stage.minutes)}` }) : '';
+const sessionWord = (n) => m('sessionWord', { n });
 const sessionsTime = (s) => `${m('sessions', { n: s.sessions })}${s.minutes ? ', ' + dur(s.minutes) : ''}`;
 
 /** The current week is too short for an average: the last seven days stand in for it. */
@@ -289,22 +294,41 @@ function overview(r) {
     <a class="over" href="${link({ view: 'meals', id: 0 })}" data-s="--c:var(--meal)"><span class="name"><span class="dot"></span>${m('meals')}</span>
       <span><span class="big num">${a.v == null ? m('noAverage') : `${kcalAvg(a.v)} ${m('perDay')}`}</span><br><span class="soft small">${a.name}, ${m('countedDays', { n: a.n })}</span></span>
       <span>${bars(calorieBars(s.calories), 44, { c: '--c:var(--meal)', ticks: false })}</span></a>
-    </section><p class="soft small keys">${byPeriod('trendNote', s.period)}</p>${entryList(s)}`;
+    </section><p class="soft small keys">${byPeriod('trendNote', s.period)}</p>${calendar(s)}`;
+}
+
+/** Time per subject, longest first. Each name leads to the page of the subject. */
+function split(list) {
+  const timed = list.some((x) => x.minutes), size = (x) => timed ? x.minutes : x.sessions;
+  const shown = list.filter((x) => x.sessions).sort((a, b) => size(b) - size(a)).slice(0, 20), top = Math.max(1, ...shown.map(size));
+  return shown.map((x) => `<span>${x.id ? `<a href="${link({ view: 'subject', id: x.id, at: '' })}">${esc(x.name)}</a>` : `<span class="soft">${m('noSubject')}</span>`}</span><i data-s="width:${size(x) / top * 100}%" data-tip="${esc(x.name || m('noSubject'))}\n${esc(sessionsTime(x))}"></i><span class="num soft">${timed ? dur(x.minutes) : num(x.sessions)}</span>`).join('')
+    || `<span class="soft wide">${m(ui.sinceStart ? 'noMatch' : 'nothing')}</span>`;
+}
+
+/** One book, one game, one sport: everything since the start. */
+function subject(r) {
+  const { activity_id: id, subject: s, trend } = data.stats, a = ACT(id), long = new Intl.DateTimeFormat(LANG, { timeZone: 'UTC', dateStyle: 'long' });
+  return `${header(r)}${ui.edit === 'new' ? form(ui.draft) : ''}<p class="back daygroup"><a href="#/activity/${id}">← ${esc(a.name)}</a></p><h2 class="title">${esc(s.name)}</h2>
+    <div class="kpis"><div><b class="num">${s.minutes ? dur(s.minutes) : '—'}</b>${m('total')}${s.sessions_without_duration ? ` <span class="soft small">(${m('untimedCount', { n: s.sessions_without_duration })})</span>` : ''}</div>
+      <div><b class="num">${num(s.sessions)}</b>${sessionWord(s.sessions)}${s.first_day ? `<br><span class="soft small">${long.formatRange(toDate(s.first_day), toDate(s.last_day))}</span>` : ''}</div>
+      <div><b>${cap(ago(s.last_day ? daysBetween(s.last_day, state.today) : null))}</b>${m('lastSession')}</div></div>
+    <section><h2>${m('timeSpent')}</h2>${bars(trendBars(trend, 'month'), 150, { c: color(a.color) })}</section>
+    ${calendar({}, { sessions: (e) => e.activity_id === id && e.subject === s.name, food: false })}`;
 }
 
 function activity(r) {
   const d = data.stats, s = d.stats, u = s.usual_pace_at_this_stage, c = color(s.color);
   const ref = d.period === 'year' ? 0 : s.usual_pace_whole_period?.minutes; // a year is drawn by month
   const usual = (v) => u ? `<br><span class="soft small">${m(d.current ? 'usualStage' : 'usual', { v })}</span>` : '';
-  const top = Math.max(1, ...d.subjects.map((x) => x.minutes || x.sessions)), timed = d.subjects.some((x) => x.minutes);
-  const size = (x) => timed ? x.minutes : x.sessions, year = d.through.slice(0, 4);
+  const year = d.through.slice(0, 4);
   return `${header(r)}${period(d)}
-    <div class="kpis"><div><b class="num">${num(s.sessions)}</b>${MESSAGES.sessionWord.split('|')[(LANG === 'fr' ? s.sessions < 2 : s.sessions === 1) ? 0 : 1]}${usual(u && num(u.sessions))}</div>
-      <div><b class="num">${dur(s.minutes)}</b>${m('time')}${s.sessions_without_duration ? ` <span class="soft small">(${m('untimedCount', { n: s.sessions_without_duration })})</span>` : ''}${usual(u && dur(u.minutes))}</div>
+    <div class="kpis"><div><b class="num">${num(s.sessions)}</b>${sessionWord(s.sessions)}${usual(u && num(u.sessions))}</div>
+      <div><b class="num">${dur(s.minutes)}</b>${m('total')}${s.sessions_without_duration ? ` <span class="soft small">(${m('untimedCount', { n: s.sessions_without_duration })})</span>` : ''}${usual(u && dur(u.minutes))}</div>
       <div><b>${cap(ago(s.days_since_last_session))}</b>${m('lastSession')}</div></div>
     <section><div class="titlebar"><h2>${m('timeSpent')}</h2>${ref ? `<span class="soft small">┄ ${m('usual', { v: dur(ref) })}</span>` : ''}</div>${bars(trendBars(s.trend, d.period), 150, { c, ref })}</section>
-    ${d.subjects.length ? `<section><h2>${m('bySubject')}</h2><div class="split" data-s="${c}">${d.subjects.map((x) => `<span>${esc(x.name || m('noSubject'))}</span><i data-s="width:${size(x) / top * 100}%" data-tip="${esc(x.name || m('noSubject'))}\n${esc(sessionsTime(x))}"></i><span class="num soft">${timed ? dur(x.minutes) : num(x.sessions)}</span>`).join('')}</div></section>` : ''}
-    <section><h2>${year}</h2>${heat(year, c, timeLevel(r.id))}${picked()}</section>${entryList(d)}`;
+    ${ACT(r.id).subjects.length || d.subjects.length ? `<section><div class="titlebar"><h2>${m('bySubject')}</h2><div class="seg">${[false, true].map((x) => `<button data-act="scope" data-k="${x ? 1 : ''}" aria-pressed="${ui.sinceStart === x}">${m(x ? 'sinceStart' : 'inPeriod')}</button>`).join('')}</div></div>
+      ${ui.sinceStart ? `<input type="search" class="search" placeholder="${m('search')}" aria-label="${m('search')}">` : ''}<div class="split" data-s="${c}">${split(ui.sinceStart ? ACT(r.id).subjects : d.subjects)}</div></section>` : ''}
+    <section><h2>${year}</h2>${heat(year, c, timeLevel(r.id))}</section>${calendar(d, { sessions: (e) => e.activity_id === r.id, food: false })}`;
 }
 
 function meals(r) {
@@ -316,32 +340,7 @@ function meals(r) {
     <div class="kpis"><div><b class="num">${a.v == null ? '—' : kcalAvg(a.v)}</b>${a.v == null ? m('noAverage') : `${m('perDay')}, ${a.name}`}<br><span class="soft small">${m('countedDays', { n: a.n })}</span></div>
       ${d.stats.usual_average == null ? '' : `<div><b class="num">${kcalAvg(d.stats.usual_average)}</b>${byPeriod('before', d.period)}</div>`}</div>
     <section><h2>${m(d.months ? 'caloriesByMonth' : 'caloriesByDay')}</h2>${chart}</section>
-    <section><h2>${year}</h2>${heat(year, '--c:var(--meal)', mealLevel)}${picked()}</section>${entryList(d)}`;
-}
-
-function calendar(r) {
-  const s = data.stats, byDay = new Map(data.days.map((d) => [d.day, d])), monday = addDays(state.today, -weekday(state.today));
-  let cells = '';
-  for (let d = s.from; d <= s.to; d = addDays(d, 1)) {
-    const x = byDay.get(d), l = x?.sessions || [], future = d > state.today;
-    const text = [...l.map(sessionText), x?.meals ? mealLevel(x).text : ''].filter(Boolean).join('\n') || m('nothing');
-    cells += `<button data-act="day" data-d="${d}" class="${d === ui.picked ? 'sel' : ''}" ${d === s.from ? `data-s="grid-column:${weekday(d) + 1}"` : ''} ${future ? 'disabled' : `data-tip="${esc(dayName(d) + '\n' + text)}" aria-label="${esc(dayName(d) + ', ' + text)}"`}>
-      <span class="d num">${+d.slice(8)}</span>${l.slice(0, 4).map((e) => `<i data-s="${color(ACT(e.activity_id)?.color ?? 0)};width:${Math.min(100, 18 + (e.minutes || 0) * .82)}%"></i>`).join('')}<span class="k num ${x?.counted ? '' : 'dim'}">${x?.calories ? num(x.calories) : ''}</span></button>`;
-  }
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const from = `${s.from.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`, sums = new Map();
-    for (const d of data.days) if (d.day.startsWith(from)) for (const e of d.sessions || []) sums.set(e.activity_id, (sums.get(e.activity_id) || 0) + (e.minutes || 0));
-    return { from: from + '-01', sums };
-  });
-  const seen = state.activities.filter((a) => months.some((x) => x.sums.has(a.id)));
-  const max = Math.max(1, ...months.map((x) => [...x.sums.values()].reduce((a, b) => a + b, 0)));
-  return `${header(r)}${period(s, false)}
-    <div class="legend">${s.activities.map((x) => `<div data-s="${color(x.color)}">${esc(x.name)}<br><span class="num">${sessionsTime(x)}</span><br><span class="soft small">${m('last', { t: ago(x.days_since_last_session) })}</span></div>`).join('')}
-      <div data-s="--c:var(--meal)">${m('meals')}<br><span class="num">${s.meals.average_estimated_calories == null ? m('noAverage') : `${kcalAvg(s.meals.average_estimated_calories)} ${m('perDay')}`}</span><br><span class="soft small">${m('countedDays', { n: s.meals.counted_days })}</span></div></div>
-    <div class="bgrid"><div class="cal">${Array.from({ length: 7 }, (_, i) => `<span class="dow">${fmt(addDays(monday, i), { weekday: 'short' })}</span>`).join('')}${cells}</div>${day(ui.picked, data.entries)}</div>
-    ${seen.length ? `<section><h2>${m('timeByMonth')}</h2><div class="months">${months.map((x) => `<button data-act="shift" data-d="${endOfMonth(x.from)}" data-n="0" aria-pressed="${x.from === s.from}" ${x.from > state.today ? 'disabled' : ''} data-tip="${esc(monthName(x.from) + '\n' + (seen.filter((a) => x.sums.has(a.id)).map((a) => `${a.name} ${dur(x.sums.get(a.id))}`).join('\n') || m('nothing')))}">
-      <span class="stack">${seen.filter((a) => x.sums.get(a.id)).map((a) => `<i data-s="${color(a.color)};height:${x.sums.get(a.id) / max * 84}px"></i>`).join('')}</span>${monthLetter(x.from)}</button>`).join('')}</div>
-      <div class="keys">${seen.map((a) => `<span data-s="${color(a.color)}"><span class="dot"></span>${esc(a.name)}</span>`).join('')}</div></section>` : ''}`;
+    <section><h2>${year}</h2>${heat(year, '--c:var(--meal)', mealLevel)}</section>${calendar(d, { sessions: () => false })}`;
 }
 
 function settings() {
@@ -356,7 +355,7 @@ function settings() {
     <section><h2>${m('agent')}</h2><p class="soft">${m('agentHint')}</p>
       ${ui.token ? `<p class="daygroup">${m('tokenOnce')}</p><pre>${esc(command)}</pre>` : `<p class="daygroup">${state.token_created ? m('tokenSince', { d: fmt(state.token_created, { dateStyle: 'long' }) }) : m('tokenNone')}</p>`}
       <div class="row daygroup"><button class="plain" data-act="token">${m(state.token_created ? 'tokenReplace' : 'tokenCreate')}</button>${state.token_created ? `<button class="plain danger" data-act="revoke">${m('tokenRevoke')}</button>` : ''}</div></section>
-    <section><h2>${m('trash')}</h2><p class="soft small">${m('trashHint')}</p>${data.trash.map((e) => entry(e, { trash: true })).join('') || `<p class="soft">${m('trashEmpty')}</p>`}</section>
+    <section><h2>${m('trash')}</h2><p class="soft small">${m('trashHint')}</p>${data.trash.map((e) => entry(e, true)).join('') || `<p class="soft">${m('trashEmpty')}</p>`}</section>
     <section><h2>${m('password')}</h2><p class="soft small">${m('changePasswordHint')}</p><form class="stack-form" data-form="password"><input name="username" value="journal" autocomplete="username" hidden>
       <label>${m('currentPassword')}<input type="password" name="current" required autocomplete="current-password"></label><label>${m('newPassword')}<input type="password" name="new" required minlength="15" maxlength="1024" autocomplete="new-password"></label><button class="plain">${m('changePassword')}</button></form></section>
     <section><h2>${m('data')}</h2><div class="row"><a class="plain" href="/api/export" download>${m('export')}</a><button class="plain push" data-act="logout">${m('logout')}</button></div><p class="soft small daygroup">giga-simple-habit-tracker ${esc(state.version)}</p></section></div>`;
@@ -365,17 +364,20 @@ function settings() {
 // ---------------------------------------------------------------------------
 // Actions
 
+/** The calendar follows the period until a day or a month is chosen in it. */
+const showPeriod = () => { ui.picked = ui.month = null; };
+const showDay = (d) => { ui.picked = d; ui.month = startOfMonth(d); };
 const closeForm = () => { ui.edit = ui.draft = null; };
 const clone = (e) => ({ ...e, calories: e.estimated_calories });
-const known = (id) => [...(data.entries || []), ...(data.picked || [])].find((e) => e.id === id);
 
 const ACTIONS = {
   new() {
-    const r = route(), first = state.activities.find((a) => !a.archived), a = r.view === 'activity' ? ACT(r.id) : first;
-    const base = { day: r.view === 'calendar' ? ui.picked : state.today, slot: 'lunch' };
-    openForm(r.view === 'meals' || !a ? { ...base, kind: 'meal' } : { ...base, kind: 'session', activity_id: a.id }, 'new');
+    const r = route(), first = state.activities.find((a) => !a.archived), of = data.stats?.subject;
+    const a = r.view === 'activity' ? ACT(r.id) : of ? ACT(data.stats.activity_id) : first;
+    const base = { day: ui.picked || state.today, slot: 'lunch' };
+    openForm(r.view === 'meals' || !a ? { ...base, kind: 'meal' } : { ...base, kind: 'session', activity_id: a.id, subject: of?.name }, 'new');
   },
-  edit: (d) => openForm(clone(known(+d.id)), +d.id),
+  edit: (d) => openForm(clone(data.entries.find((e) => e.id === +d.id)), +d.id),
   cancel() { closeForm(); render(); },
   async delete(d) {
     await api('DELETE', '/api/entries/' + d.id);
@@ -384,11 +386,11 @@ const ACTIONS = {
     await load();
   },
   async restore(d) { await api('POST', `/api/entries/${d.id}/restore`); await load(); },
-  shift(d) { ui.picked = null; go({ at: d.d }); },
-  period: (d) => go({ p: d.k }),
-  async more() { ui.window = (ui.window || firstWindow(route())) + 31; await load(); },
-  async pick(d) { ui.picked = ui.picked === d.d ? null : d.d; closeForm(); await load(); },
-  async day(d) { ui.picked = d.d; closeForm(); await load(); },
+  shift(d) { showPeriod(); go({ at: d.d }); },
+  scope(d) { ui.sinceStart = !!d.k; render(); },
+  period(d) { showPeriod(); go({ p: d.k }); },
+  async pick(d) { showDay(d.d); closeForm(); await load(); },
+  async month(d) { ui.month = d.d; ui.picked = null; closeForm(); await load(); },
   async color(d) { await api('PATCH', '/api/activities/' + d.id, { color: +d.n }); await load(); },
   async archive(d) { await api('PATCH', '/api/activities/' + d.id, { archived: !!d.k }); await load(); },
   async drop(d) { await api('DELETE', '/api/activities/' + d.id); await load(); },
@@ -404,7 +406,7 @@ const FORMS = {
       : { slot: d.slot || 'lunch', menu: d.menu || '', calories: d.calories ?? null, breakdown: d.breakdown || '' }) };
     await api(d.id ? 'PUT' : 'POST', '/api/entries' + (d.id ? '/' + d.id : ''), body);
     closeForm();
-    if (route().view === 'calendar') ui.picked = d.day;
+    showDay(d.day);
     await load();
   },
   async activity(f) { await api('POST', '/api/activities', { name: f.elements.name.value }); await load(); },
@@ -431,9 +433,9 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('toggle', (e) => { const id = +e.target.dataset?.id; if (id) e.target.open ? ui.open.add(id) : ui.open.delete(id); }, true);
 window.addEventListener('hashchange', () => {
-  if (route().view !== 'calendar') ui.picked = null;
   if (route().view !== 'settings') ui.token = null;
-  ui.window = 0; closeForm(); load();
+  if (route().view + route().id !== shownPage) showPeriod();
+  closeForm(); load();
 });
 // The agent writes while the app is in the background: reload when it comes back.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !ui.edit && !ui.token) load(); });
@@ -446,6 +448,54 @@ function showTip(e) {
   tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + Math.min(r.width, 200) / 2 - w / 2)) + scrollX + 'px';
   tip.style.top = (r.top > h + 10 ? r.top - h - 6 : r.bottom + 6) + scrollY + 'px';
 }
+// ---------------------------------------------------------------------------
+// Search in what is already there, to reuse a title instead of writing it another way
+
+const fold = (s) => s.normalize('NFD').replace(/\p{Mn}/gu, '').toLowerCase().trim();
+/** Same rule as the server: each word typed is somewhere in the name. */
+function search(list, text) {
+  const words = fold(text).split(/\s+/).filter(Boolean);
+  return list.filter((x) => { const name = fold(x.name); return words.every((w) => name.includes(w)); });
+}
+const combo = () => ({ input: document.getElementById('subject'), list: document.getElementById('options') });
+function closeOptions() {
+  const { input, list } = combo();
+  if (!list) return;
+  list.hidden = true;
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
+}
+function openOptions() {
+  const { input, list } = combo(), text = input.value.trim(), all = ACT(+input.form.elements.type.value)?.subjects || [];
+  const known = all.some((x) => fold(x.name) === fold(text)), found = known ? [] : search(all, text).slice(0, 8);
+  list.innerHTML = found.map((x, i) => `<li role="option" id="option-${i}" aria-selected="false" data-v="${esc(x.name)}"><span>${esc(x.name)}</span><span class="soft small num">${esc(sessionsTime(x))}</span></li>`).join('')
+    + (text && !known ? `<li class="soft small">${esc(m('newSubject', { v: text }))}</li>` : '');
+  list.hidden = !list.innerHTML;
+  input.setAttribute('aria-expanded', String(!list.hidden));
+  input.removeAttribute('aria-activedescendant');
+}
+function choose(option) { combo().input.value = option.dataset.v; closeOptions(); }
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'subject') openOptions();
+  if (e.target.matches('.search')) { const box = app.querySelector('.split'); box.innerHTML = split(search(ACT(route().id).subjects, e.target.value)); paint(box); }
+});
+document.addEventListener('focusin', (e) => { if (e.target.id === 'subject') openOptions(); });
+document.addEventListener('focusout', (e) => { if (e.target.id === 'subject') closeOptions(); });
+document.addEventListener('pointerdown', (e) => { const o = e.target.closest('#options [role=option]'); if (e.target.closest('#options')) e.preventDefault(); if (o) choose(o); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'subject') return;
+  const { input, list } = combo(), options = [...list.querySelectorAll('[role=option]')], at = options.findIndex((o) => o.ariaSelected === 'true');
+  if (e.key === 'Escape') closeOptions();
+  else if (e.key === 'Enter' && at >= 0 && !list.hidden) { e.preventDefault(); choose(options[at]); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (list.hidden) { openOptions(); return; }
+    const next = options[(at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + options.length) % options.length];
+    for (const o of options) o.ariaSelected = String(o === next);
+    if (next) input.setAttribute('aria-activedescendant', next.id);
+  }
+});
+
 document.addEventListener('mouseover', showTip);
 document.addEventListener('focusin', showTip);
 

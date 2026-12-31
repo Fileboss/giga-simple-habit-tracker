@@ -27,11 +27,11 @@ The date an Entry belongs to. A Day ends at 4 a.m., so a snack at 1 a.m. belongs
 _Avoid_: Date, calendar day
 
 **Activity**:
-Something the Owner devotes Sessions to, such as sport, music or reading. The Owner defines the list. Meals are not an Activity.
+Something the Owner devotes Sessions to, such as sport, music, reading, films or video games. The Owner defines the list. Meals are not an Activity.
 _Avoid_: Habit, category, type
 
 **Subject**:
-What a Session was about within its Activity: running for sport, guitar for music, *Dune* for reading. Reused from one Session to the next.
+What a Session was about within its Activity: running for sport, guitar for music, the title of a book, a film or a game. Reused from one Session to the next, so that its time adds up. *Dune* the book and *Dune* the film are two Subjects.
 _Avoid_: Tag, label, sub-activity, detail
 
 **Meal**:

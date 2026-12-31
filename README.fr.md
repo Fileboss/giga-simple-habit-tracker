@@ -1,12 +1,12 @@
 # giga-simple-habit-tracker
 
-Un journal auto-hébergé de ce que tu fais vraiment : repas, sport, musique, lecture. Tu le racontes à
-ton agent IA, il le note par [MCP](https://modelcontextprotocol.io), et l'appli affiche les
+Un journal auto-hébergé de ce que tu fais vraiment : repas, sport, musique, livres, films, jeux vidéo.
+Tu le racontes à ton agent IA, il le note par [MCP](https://modelcontextprotocol.io), et l'appli affiche les
 statistiques. Un binaire Go, un fichier SQLite, une image d'environ 19 Mo, quelques Mo de RAM.
 
 [English version](README.md)
 
-![Cette semaine : séances et temps de sport, musique et lecture comparés au rythme habituel, calories moyennes, puis les entrées de chaque jour](docs/screenshots/overview.fr.png)
+![Cette semaine : séances et temps par activité comparés au rythme habituel, calories moyennes, puis le calendrier du mois avec les entrées du jour choisi](docs/screenshots/overview.fr.png)
 
 > « Hier soir j'ai mangé une raclette avec 4 patates, et après j'ai couru une demi-heure. »
 
@@ -15,16 +15,18 @@ te prévient si ce dîner était déjà noté.
 
 | | |
 |---|---|
-| ![Le sport en décembre : 12 séances, 12 heures, tendance par mois, répartition par sujet, calendrier de l'année](docs/screenshots/activity.fr.png) | <img src="docs/screenshots/phone.fr.png" width="300" alt="Calendrier du mois sur téléphone : une barre par activité et les calories de chaque jour"> |
+| ![Jeux vidéo : temps par mois, et heures passées sur chaque titre depuis le début](docs/screenshots/activity.fr.png) | <img src="docs/screenshots/phone.fr.png" width="300" alt="Calendrier du mois sur téléphone : une barre par activité et les calories de chaque jour"> |
 
 ## Fonctions
 
 - **Deux sortes d'entrées** : les séances (activité, sujet, durée) et les repas (menu, calories estimées
   par l'agent, avec son calcul).
 - **Statistiques par semaine, mois et année** : comparées à ton propre rythme au même stade des périodes
-  précédentes, tendance, répartition par sujet, calendrier de l'année et du mois.
-- **Tes activités** : sport, musique et lecture au départ ; tu peux en ajouter, renommer, archiver, et
-  fusionner des sujets.
+  précédentes, tendance, calendriers de l'année et du mois.
+- **Temps par titre** : 6 h 30 sur *Le Seigneur des anneaux*, 18 h sur *Age of Empires II*. Les titres
+  existants sont proposés pendant la saisie, et l'agent les cherche, pour ne pas en créer deux fois.
+- **Tes activités** : sport, musique, lecture, films et jeux vidéo au départ ; tu peux en ajouter,
+  renommer, archiver, et fusionner des sujets.
 - **Tout se corrige à la main**, et une entrée supprimée se rétablit pendant 30 jours.
 - **Tes données restent chez toi** : aucune connexion sortante, export JSON.
 - S'installe sur le téléphone, mode clair et sombre, français ou anglais, amd64, arm64 et arm/v7.

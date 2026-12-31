@@ -94,7 +94,6 @@ button.entry:hover .t { text-decoration: underline; text-decoration-color: rgba(
 .entry .sub { grid-column: 1; padding-left: 18px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .entry .v { text-align: right; white-space: nowrap; }
 .daygroup { margin-top: 20px; }
-.daygroup h3 { font: 600 15px/1.4 var(--serif); padding-bottom: 6px; }
 form.edit { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 8px 0 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 label { font-size: 13px; color: var(--soft); display: grid; gap: 4px; align-content: start; }
 .wide { grid-column: 1 / -1; }
@@ -115,29 +114,35 @@ input, select, textarea { width: 100%; min-width: 0; min-height: 42px; padding: 
 .kpis b { display: block; font: 400 34px/1.15 var(--sans); }
 .split { display: grid; grid-template-columns: fit-content(40%) 1fr auto; gap: 10px 12px; align-items: center; }
 .split > span:first-child { overflow-wrap: anywhere; }
+.split .num { text-align: right; }
 .split i { display: block; height: 14px; border-radius: 0 4px 4px 0; background: var(--c); min-width: 2px; }
 
+.split a { text-decoration-color: rgba(var(--shade), .3); text-underline-offset: 3px; }
+.search { margin: 0 0 14px; max-width: 360px; }
+.title { font-size: 24px; margin: 10px 0 0; }
+
+/* search while typing a subject */
+.combo { position: relative; display: grid; gap: 4px; align-content: start; }
+#options { position: absolute; z-index: 4; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--raised); border: 1px solid rgba(var(--shade), .2); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); max-height: 320px; overflow-y: auto; }
+#options li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; min-height: 42px; border-radius: 7px; overflow-wrap: anywhere; }
+#options [role=option] { cursor: pointer; }
+#options [role=option]:hover, #options [aria-selected=true] { background: rgba(var(--shade), .08); }
+#options .num { flex: none; }
+
 /* calendar */
-.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 20px; }
-.legend > div { border-left: 4px solid var(--c); padding-left: 10px; line-height: 1.4; }
-.bgrid { display: grid; grid-template-columns: 1fr 300px; gap: 32px; margin-top: 24px; align-items: start; }
-.bgrid .daygroup { margin: 0; }
+.bgrid { display: grid; grid-template-columns: 1fr 320px; gap: 32px; margin-top: 10px; align-items: start; }
+.bgrid h3 { font: 600 15px/1.4 var(--serif); padding-bottom: 6px; }
+.bgrid form.edit { grid-template-columns: 1fr; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .cal .dow { text-align: center; font-size: 12px; color: var(--soft); }
 .cal button { min-height: 80px; border-radius: 8px; padding: 6px; background: rgba(var(--shade), .035); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cal button:hover:enabled { background: rgba(var(--shade), .08); }
+.cal button.in { background: rgba(var(--shade), .085); }
 .cal button.sel { box-shadow: inset 0 0 0 2px var(--ink); }
 .cal .d { font-size: 13px; }
 .cal i { display: block; height: 7px; flex: none; border-radius: 0 3px 3px 0; background: var(--c); }
 .cal .k { margin-top: auto; font-size: 12px; color: var(--soft); }
 .cal .k.dim { opacity: .75; font-style: italic; }
-.months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
-.months button { text-align: center; font-size: 12px; color: var(--soft); border-radius: 8px; padding: 6px 0 4px; }
-.months button:hover:enabled { background: rgba(var(--shade), .05); }
-.months button[aria-pressed=true] { background: rgba(var(--shade), .09); color: var(--ink); }
-.months .stack { height: 90px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; margin-bottom: 4px; }
-.months .stack i { display: block; width: 60%; max-width: 24px; background: var(--c); }
-.months .stack i:first-child { border-radius: 4px 4px 0 0; }
 
 /* settings */
 .settings { max-width: 640px; }

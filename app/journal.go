@@ -77,10 +77,27 @@ type Activity struct {
 	Subjects []Subject `json:"subjects"`
 }
 
+// Subject comes with its totals since the start: "6 h 30 on The Lord of the Rings".
 type Subject struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	Sessions int    `json:"sessions"`
+	Minutes  int    `json:"minutes"`
+	Untimed  int    `json:"sessions_without_duration"`
+	FirstDay *Day   `json:"first_day"` // nil when nothing uses it any more
+	LastDay  *Day   `json:"last_day"`
+}
+
+// matches says whether each word searched is somewhere in the name: "age empire" finds "Age of
+// Empires II". Case and accents do not count.
+func (s Subject) matches(search string) bool {
+	key := matchKey(s.Name)
+	for _, word := range strings.Fields(matchKey(search)) {
+		if !strings.Contains(key, word) {
+			return false
+		}
+	}
+	return true
 }
 
 // activities returns every activity in creation order, subjects from most to least used.
@@ -96,13 +113,13 @@ func activities(q querier) ([]Activity, error) {
 	err = each(q, func(r *sql.Rows) error {
 		var activity int64
 		var s Subject
-		if err := r.Scan(&activity, &s.ID, &s.Name, &s.Sessions); err != nil {
+		if err := r.Scan(&activity, &s.ID, &s.Name, &s.Sessions, &s.Minutes, &s.Untimed, &s.FirstDay, &s.LastDay); err != nil {
 			return err
 		}
 		i := slices.IndexFunc(out, func(a Activity) bool { return a.ID == activity })
 		out[i].Subjects = append(out[i].Subjects, s)
 		return nil
-	}, `SELECT s.activity_id, s.id, s.name, COUNT(e.id) AS n FROM subjects s
+	}, `SELECT s.activity_id, s.id, s.name, COUNT(e.id) AS n, COALESCE(SUM(e.minutes), 0), COUNT(e.id) - COUNT(e.minutes), MIN(e.day), MAX(e.day) FROM subjects s
 		LEFT JOIN entries e ON e.subject_id = s.id AND e.deleted_at IS NULL GROUP BY s.id ORDER BY n DESC, s.name`)
 	return out, err
 }
@@ -269,6 +286,7 @@ func renameSubject(tx *sql.Tx, id int64, name string) error {
 }
 
 type SubjectStats struct {
+	ID       int64  `json:"id,omitempty"`
 	Name     string `json:"name"` // empty for sessions without a subject
 	Sessions int    `json:"sessions"`
 	Minutes  int    `json:"minutes"`
@@ -276,9 +294,9 @@ type SubjectStats struct {
 
 func subjectStats(q querier, activity int64, from, to Day) ([]SubjectStats, error) {
 	return collect(q, func(r *sql.Rows) (s SubjectStats, err error) {
-		err = r.Scan(&s.Name, &s.Sessions, &s.Minutes)
+		err = r.Scan(&s.ID, &s.Name, &s.Sessions, &s.Minutes)
 		return s, err
-	}, `SELECT COALESCE(s.name, ''), COUNT(*), COALESCE(SUM(e.minutes), 0) AS m FROM entries e LEFT JOIN subjects s ON s.id = e.subject_id
+	}, `SELECT COALESCE(s.id, 0), COALESCE(s.name, ''), COUNT(*), COALESCE(SUM(e.minutes), 0) AS m FROM entries e LEFT JOIN subjects s ON s.id = e.subject_id
 		WHERE e.activity_id = ? AND e.day BETWEEN ? AND ? AND e.deleted_at IS NULL GROUP BY e.subject_id ORDER BY m DESC, COUNT(*) DESC`, activity, from, to)
 }
 

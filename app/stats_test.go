@@ -100,6 +100,22 @@ func TestUsualPaceIgnoresTimeBeforeTheJournal(t *testing.T) {
 	}
 }
 
+func TestUsualPaceStartsWithTheActivity(t *testing.T) {
+	h := newHarness(t)
+	h.session("2026-01-05", 1, "", 30) // an old journal
+	h.session("2026-12-21", 2, "", 40) // music began last week
+	l := h.ledger()
+	if u := l.activity(Activity{ID: 2}, l.rangeOf(Week, l.today)).Usual; u == nil || u.Periods != 1 || u.Minutes != 40 {
+		t.Errorf("week: %+v", u)
+	}
+	if u := l.activity(Activity{ID: 2}, l.rangeOf(Month, l.today)).Usual; u != nil {
+		t.Errorf("month: %+v, want nothing to compare with", u)
+	}
+	if u := l.activity(Activity{ID: 3}, l.rangeOf(Week, l.today)).Usual; u != nil {
+		t.Errorf("never done: %+v", u)
+	}
+}
+
 func TestSessionWithoutDuration(t *testing.T) {
 	h := newHarness(t)
 	h.session("2026-12-30", 2, "Guitar", 0)
