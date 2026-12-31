@@ -11,11 +11,13 @@ import (
 
 type tally struct {
 	Sessions int
+	Days     int
 	Minutes  int
 	Untimed  int // sessions without a duration: counted in the frequency, not in the time
 }
 
 func (t *tally) add(o tally) {
+	t.Days += o.Days
 	t.Sessions += o.Sessions
 	t.Minutes += o.Minutes
 	t.Untimed += o.Untimed
@@ -32,6 +34,7 @@ type ledger struct {
 	first    Day // day of the first entry; today when the journal is empty
 	sessions map[int64]map[Day]tally
 	meals    map[Day]mealDay
+	nights   map[Day]Night
 }
 
 func loadLedger(q querier) (*ledger, error) {
@@ -47,6 +50,7 @@ func loadLedger(q querier) (*ledger, error) {
 		if l.sessions[id] == nil {
 			l.sessions[id] = map[Day]tally{}
 		}
+		t.Days = 1
 		l.sessions[id][d] = t
 		l.first = min(l.first, d)
 		return nil
@@ -66,6 +70,11 @@ func loadLedger(q querier) (*ledger, error) {
 		return nil
 	}, `SELECT day, COUNT(*), COUNT(calories), COALESCE(SUM(calories), 0)
 		FROM entries WHERE kind = 'meal' AND deleted_at IS NULL GROUP BY day`)
+	if err != nil {
+		return nil, err
+	}
+	l.nights, err = loadNights(q)
+	l.first = firstDay(l.nights, l.first)
 	return l, err
 }
 
@@ -79,6 +88,7 @@ func subjectLedger(q querier, subject int64) (*ledger, error) {
 		if err := r.Scan(&d, &t.Sessions, &t.Minutes); err != nil {
 			return err
 		}
+		t.Days = 1
 		l.sessions[0][d] = t
 		l.first = min(l.first, d)
 		return nil
@@ -149,6 +159,7 @@ func usualStretches(first Day, p Period, from, through Day) []stretch {
 
 type Usual struct {
 	Sessions float64 `json:"sessions"`
+	Days     float64 `json:"days"`
 	Minutes  int     `json:"minutes"`
 	Periods  int     `json:"periods"` // how many previous periods it is averaged over
 }
@@ -163,7 +174,7 @@ func (l *ledger) usual(activity int64, p Period, from, through Day) *Usual {
 		t.add(l.sum(activity, s.from, s.to))
 	}
 	n := float64(len(ss))
-	return &Usual{Sessions: math.Round(float64(t.Sessions)/n*10) / 10, Minutes: int(math.Round(float64(t.Minutes) / n)), Periods: len(ss)}
+	return &Usual{Sessions: math.Round(float64(t.Sessions)/n*10) / 10, Days: math.Round(float64(t.Days)/n*10) / 10, Minutes: int(math.Round(float64(t.Minutes) / n)), Periods: len(ss)}
 }
 
 // ---------------------------------------------------------------------------
@@ -187,6 +198,7 @@ func (l *ledger) rangeOf(p Period, at Day) PeriodRange {
 type TrendPoint struct {
 	From     Day  `json:"from"`
 	Sessions int  `json:"sessions"`
+	Days     int  `json:"days"`
 	Minutes  int  `json:"minutes"`
 	Current  bool `json:"current,omitempty"`
 }
@@ -195,7 +207,9 @@ type ActivityStats struct {
 	ActivityID int64  `json:"activity_id"`
 	Name       string `json:"name"`
 	Color      int    `json:"color"`
+	Measure    string `json:"measure"`
 	Sessions   int    `json:"sessions"`
+	Days       int    `json:"days"`
 	Minutes    int    `json:"minutes"`
 	Untimed    int    `json:"sessions_without_duration"`
 	// Usual is for the same days of the previous periods, UsualWhole for the whole periods.
@@ -217,14 +231,14 @@ func (l *ledger) trend(activity int64, r PeriodRange, n int) []TrendPoint {
 		f := p.shift(from, -i)
 		e := p.end(f)
 		t := l.sum(activity, f, e)
-		out = append(out, TrendPoint{From: f, Sessions: t.Sessions, Minutes: t.Minutes, Current: l.today >= f && l.today <= e})
+		out = append(out, TrendPoint{From: f, Sessions: t.Sessions, Days: t.Days, Minutes: t.Minutes, Current: l.today >= f && l.today <= e})
 	}
 	return out
 }
 
 func (l *ledger) activity(a Activity, r PeriodRange) ActivityStats {
 	t := l.sum(a.ID, r.From, r.To)
-	s := ActivityStats{ActivityID: a.ID, Name: a.Name, Color: a.Color, Sessions: t.Sessions, Minutes: t.Minutes, Untimed: t.Untimed,
+	s := ActivityStats{ActivityID: a.ID, Name: a.Name, Color: a.Color, Measure: a.Measure, Sessions: t.Sessions, Days: t.Days, Minutes: t.Minutes, Untimed: t.Untimed,
 		Usual: l.usual(a.ID, r.Period, r.From, r.Through), UsualWhole: l.usual(a.ID, r.Period, r.From, r.To)}
 	for d := range l.sessions[a.ID] {
 		if d <= l.today && (s.LastDay == nil || d > *s.LastDay) {

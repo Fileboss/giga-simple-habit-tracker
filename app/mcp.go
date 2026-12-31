@@ -15,12 +15,15 @@ import (
 // part of the product: they are what makes the agent estimate calories before logging a meal, ask
 // before creating an activity, and notice duplicates.
 
-const mcpInstructions = `This is the owner's personal journal: the meals they ate and the sessions they spent on their activities (sport, music, reading, films, video games...). It records what was actually done, never plans.
+const mcpInstructions = `This is the owner's personal journal: the meals they ate, how they slept, the sessions they spent on their activities (sport, music, reading, films, video games, social life...), and their sick days. It records what was actually done, never plans.
 
 - Call get_journal first: it gives today's date, the activities and the subjects already in use.
 - A day ends at 4 a.m.: something done at 1 a.m. belongs to the day before. An entry already dated the 30th at 01:10 is right: it happened in the night from the 30th to the 31st.
 - Log what the owner tells you and nothing else. Never invent a duration, a time or a session; leave the field out when they did not say. One exception: for a film watched to the end, use its running time if you are sure of it, and tell the owner you did.
 - Reuse existing subjects ("running") rather than creating near-duplicates ("jogging"). For a book, a film or a game, the subject is its title: look it up with find_subjects, and use the full title when it is new.
+- A night of sleep belongs to the day they woke up: "last night" is today's entry. Log it with log_night, giving only what they said; bedtime, wake time and quality may each be missing, and there is one night per day.
+- When they went out or saw people (a bar, a restaurant, the cinema with friends, a family dinner), also log it in their activity for social life: the kind of outing as the subject, who and what in the note. The same moment is then two entries, such as a film and an outing: give the duration to the film only, never to both. Something done alone is not social life; ask when you cannot tell.
+- When they are ill, log one entry a day in their activity for sick days, the illness or main symptom as the subject and the rest in the note, without a duration. For "ill since Monday", one entry for each day. Never assume that an illness goes on: only log the days they tell you about.
 - For a meal, work out the calories yourself, food by food, before calling log_meal. The app does no calculation.
 - Tag each meal with every tag of get_journal that applies, judging by its meaning, the menu and what the owner says. This is the one thing you deduce without being told; do not ask about it. Leave out a tag you have no reason to believe.
 - After logging, look at other_entries_that_day. If the same thing was already there, tell the owner and delete the duplicate you just added.
@@ -37,15 +40,16 @@ func (a *App) mcpHandler() http.Handler {
 	tool(a, s, "log_session", "Log one session of an activity the owner did. Two different subjects are two sessions.", add, mcpLogSession)
 	tool(a, s, "log_meal", "Log one meal or snack. First estimate the weight and calories of each food in the menu, add them up, then call this with the total and the working. "+
 		"When a portion is not given, assume an ordinary one and say so in the breakdown.", add, mcpLogMeal)
+	tool(a, s, "log_night", "Log how the owner slept, as they tell it: when they went to bed, when they woke up, and whether it was a good, average or bad night. Leave out what they did not say.", add, mcpLogNight)
 	tool(a, s, "update_entry", "Correct an entry. Only the fields given are changed. When the menu changes, calories must be worked out again.", change, mcpUpdateEntry)
 	tool(a, s, "delete_entry", "Delete an entry. It can be restored for 30 days.", change, mcpDeleteEntry)
 	tool(a, s, "restore_entry", "Restore a deleted entry.", change, mcpRestoreEntry)
 	tool(a, s, "list_entries", "List entries between two days, latest first.", read, mcpListEntries)
 	tool(a, s, "find_subjects", "Search the titles and subjects already in the journal, with the sessions and minutes spent on each since the start. "+
 		"Use it before logging a book, a film or a game, to reuse its exact title, and to answer questions such as how long the owner has spent on one.", read, mcpFindSubjects)
-	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, average estimated calories, and number of meals per tag. "+
+	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, average estimated calories, number of meals per tag, and sleep. "+
 		"Name an activity to also get the split by subject and the trend.", read, mcpStats)
-	tool(a, s, "get_year_review", "A year in figures, compared with the year before at the same date: days entirely vegetarian or with a restaurant meal (every tag), number of different books, films and games, time spent, longest runs, average calories by weekday, most frequent menus. "+
+	tool(a, s, "get_year_review", "A year in figures, compared with the year before at the same date: days entirely vegetarian or with a restaurant meal (every tag), number of different books, films and games, time spent, sleep, longest runs, average calories by weekday, most frequent menus. "+
 		"Use it for questions about a whole year.", read, mcpYearReview)
 	tool(a, s, "create_activity", "Create a new activity. Only after the owner has explicitly agreed: activities structure all their statistics.", add, mcpCreateActivity)
 
@@ -182,7 +186,7 @@ func mcpFindSubjects(tx *sql.Tx, in struct {
 func mcpListEntries(tx *sql.Tx, in struct {
 	From     string `json:"from" jsonschema:"first day, YYYY-MM-DD"`
 	To       string `json:"to,omitempty" jsonschema:"last day, YYYY-MM-DD; today by default"`
-	Kind     string `json:"kind,omitempty" jsonschema:"session or meal; both by default"`
+	Kind     string `json:"kind,omitempty" jsonschema:"session, meal or night; everything by default"`
 	Activity string `json:"activity,omitempty" jsonschema:"only this activity"`
 }) (any, error) {
 	const limit = 200
@@ -324,6 +328,20 @@ func mcpLogMeal(tx *sql.Tx, in struct {
 	return mcpSave(tx, 0, EntryInput{Kind: kindMeal, Day: d, Time: in.Time, Note: in.Note, Slot: in.Slot, Menu: in.Menu, Calories: &in.Calories, Breakdown: in.Breakdown, Tags: in.Tags})
 }
 
+func mcpLogNight(tx *sql.Tx, in struct {
+	Day      string `json:"day,omitempty" jsonschema:"the day they woke up, YYYY-MM-DD; today by default, which is right for last night"`
+	Bedtime  string `json:"bedtime,omitempty" jsonschema:"HH:MM, such as 23:30 or 01:15"`
+	WakeTime string `json:"wake_time,omitempty" jsonschema:"HH:MM"`
+	Quality  string `json:"quality,omitempty" jsonschema:"good, average or bad"`
+	Note     string `json:"note,omitempty" jsonschema:"anything else they said about it"`
+}) (any, error) {
+	d, err := dayOrToday(in.Day)
+	if err != nil {
+		return nil, err
+	}
+	return mcpSave(tx, 0, EntryInput{Kind: kindNight, Day: d, Note: in.Note, Bedtime: in.Bedtime, WakeTime: in.WakeTime, Quality: in.Quality})
+}
+
 func mcpUpdateEntry(tx *sql.Tx, in struct {
 	ID        int64     `json:"id"`
 	Day       *string   `json:"day,omitempty" jsonschema:"YYYY-MM-DD"`
@@ -337,13 +355,18 @@ func mcpUpdateEntry(tx *sql.Tx, in struct {
 	Calories  *int      `json:"estimated_calories,omitempty" jsonschema:"meals only"`
 	Breakdown *string   `json:"breakdown,omitempty" jsonschema:"meals only"`
 	Tags      *[]string `json:"tags,omitempty" jsonschema:"meals only; replaces all the tags. Review them when the menu changes."`
+	Bedtime   *string   `json:"bedtime,omitempty" jsonschema:"nights only, HH:MM, or an empty string to clear it"`
+	WakeTime  *string   `json:"wake_time,omitempty" jsonschema:"nights only, HH:MM, or an empty string to clear it"`
+	Quality   *string   `json:"quality,omitempty" jsonschema:"nights only: good, average or bad, or an empty string to clear it"`
 }) (any, error) {
 	e, err := entryByID(tx, in.ID)
 	if err != nil {
 		return nil, err
 	}
-	if e.Kind == kindSession && (in.Slot != nil || in.Menu != nil || in.Calories != nil || in.Breakdown != nil || in.Tags != nil) ||
-		e.Kind == kindMeal && (in.Activity != nil || in.Subject != nil || in.Minutes != nil) {
+	session := in.Activity != nil || in.Subject != nil || in.Minutes != nil
+	meal := in.Slot != nil || in.Menu != nil || in.Calories != nil || in.Breakdown != nil || in.Tags != nil
+	night := in.Bedtime != nil || in.WakeTime != nil || in.Quality != nil
+	if session && e.Kind != kindSession || meal && e.Kind != kindMeal || night && e.Kind != kindNight || in.Time != nil && e.Kind == kindNight {
 		return nil, invalid("err.otherKind", e.Kind)
 	}
 	if in.Menu != nil && *in.Menu != e.Menu && (in.Calories == nil || in.Breakdown == nil) {
@@ -362,7 +385,8 @@ func mcpUpdateEntry(tx *sql.Tx, in struct {
 		}
 		n.ActivityID = a.ID
 	}
-	for _, f := range []struct{ to, from *string }{{&n.Time, in.Time}, {&n.Note, in.Note}, {&n.Subject, in.Subject}, {&n.Slot, in.Slot}, {&n.Menu, in.Menu}, {&n.Breakdown, in.Breakdown}} {
+	for _, f := range []struct{ to, from *string }{{&n.Time, in.Time}, {&n.Note, in.Note}, {&n.Subject, in.Subject}, {&n.Slot, in.Slot}, {&n.Menu, in.Menu}, {&n.Breakdown, in.Breakdown},
+		{&n.Bedtime, in.Bedtime}, {&n.WakeTime, in.WakeTime}, {&n.Quality, in.Quality}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}

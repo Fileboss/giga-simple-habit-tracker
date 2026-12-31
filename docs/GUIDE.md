@@ -51,7 +51,7 @@ The machine running the agent must be able to reach the app, which can stay on a
 | Tool | |
 |---|---|
 | `get_journal` | today's date, activities and subjects, meaning of the tags, what is already logged today |
-| `log_session`, `log_meal` | log what was done; a meal needs its calories, their working and its tags |
+| `log_session`, `log_meal`, `log_night` | log what was done; a meal needs its calories, their working and its tags |
 | `update_entry`, `delete_entry`, `restore_entry` | correct |
 | `list_entries`, `find_subjects` | read entries; search titles, with the time spent on each |
 | `get_stats`, `get_year_review` | statistics of a period; a year in figures |
@@ -74,7 +74,7 @@ The web app is plain JavaScript, embedded in the binary.
 
 | File in `app/` | |
 |---|---|
-| `stats.go`, `review.go`, `day.go` | every rule about statistics and dates, without HTTP |
+| `stats.go`, `review.go`, `sleep.go`, `day.go` | every rule about statistics, nights and dates, without HTTP |
 | `journal.go` | entries, activities, subjects and tags; used by both the web app and MCP |
 | `mcp.go` | the agent's tools and instructions |
 | `web.go`, `api.go`, `auth.go` | pages, JSON API of the web app, password and sessions |

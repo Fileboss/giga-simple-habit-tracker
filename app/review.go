@@ -15,6 +15,7 @@ type Review struct {
 	Days       int              `json:"days"` // days of the year so far
 	LoggedDays int              `json:"logged_days"`
 	Activities []ReviewActivity `json:"activities"`
+	Sleep      ReviewSleep      `json:"sleep"`
 
 	Meals           int          `json:"meals"`
 	DifferentMenus  int          `json:"different_menus"`
@@ -30,29 +31,51 @@ type Review struct {
 	Tags            []ReviewTag  `json:"tags"`
 }
 
+type ReviewSleep struct {
+	SleepStats
+	MonthMinutes [12]*int `json:"average_minutes_by_month"`
+	MonthGood    [12]int  `json:"good_nights_by_month"`
+	MonthBad     [12]int  `json:"bad_nights_by_month"`
+}
+
+func (l *ledger) reviewSleep(from, through Day) ReviewSleep {
+	r := ReviewSleep{SleepStats: l.sleep(from, through)}
+	for f := Month.start(from); f <= through; f = Month.shift(f, 1) {
+		s := l.sleep(f, min(Month.end(f), through))
+		m := monthOf(f)
+		r.MonthMinutes[m], r.MonthGood[m], r.MonthBad[m] = s.Average, s.Good, s.Bad
+	}
+	return r
+}
+
 type ReviewActivity struct {
-	ID           int64          `json:"activity_id"`
-	Name         string         `json:"name"`
-	Color        int            `json:"color"`
-	Counts       string         `json:"counts"` // see Activity
-	Sessions     int            `json:"sessions"`
-	Minutes      int            `json:"minutes"`
-	Untimed      int            `json:"sessions_without_duration"`
-	Days         int            `json:"days"`
-	TitleCount   int            `json:"different_titles"`
-	NewTitles    int            `json:"new_titles"` // never met before this year
-	Titles       []ReviewTitle  `json:"titles"`     // most time first
-	Average      int            `json:"average_minutes"`
-	Longest      *ReviewSession `json:"longest_session"`
-	Run          *Run           `json:"most_days_in_a_row"`
-	MonthMinutes [12]int        `json:"minutes_by_month"`
+	ID            int64          `json:"activity_id"`
+	Name          string         `json:"name"`
+	Color         int            `json:"color"`
+	Counts        string         `json:"counts"` // see Activity
+	Measure       string         `json:"measure"`
+	Sessions      int            `json:"sessions"`
+	Minutes       int            `json:"minutes"`
+	Untimed       int            `json:"sessions_without_duration"`
+	Days          int            `json:"days"`
+	TitleCount    int            `json:"different_titles"`
+	NewTitles     int            `json:"new_titles"` // never met before this year
+	Titles        []ReviewTitle  `json:"titles"`     // most time first
+	Average       int            `json:"average_minutes"`
+	Longest       *ReviewSession `json:"longest_session"`
+	Run           *Run           `json:"most_days_in_a_row"`
+	MonthMinutes  [12]int        `json:"minutes_by_month"`
+	MonthSessions [12]int        `json:"sessions_by_month"`
+	MonthDays     [12]int        `json:"days_by_month"`
 }
 
 type ReviewTitle struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	Sessions int    `json:"sessions"`
+	Days     int    `json:"days"`
 	Minutes  int    `json:"minutes"`
+	last     Day
 }
 
 type ReviewSession struct {
@@ -147,7 +170,7 @@ func monthOf(d Day) int { return int(d.date().Month()) - 1 }
 
 func (r *Review) reviewSessions(es []Entry, as []Activity, from Day) {
 	for _, a := range as {
-		x := ReviewActivity{ID: a.ID, Name: a.Name, Color: a.Color, Counts: a.Counts, Titles: []ReviewTitle{}}
+		x := ReviewActivity{ID: a.ID, Name: a.Name, Color: a.Color, Counts: a.Counts, Measure: a.Measure, Titles: []ReviewTitle{}}
 		days, titles, timed := map[Day]bool{}, map[string]*ReviewTitle{}, mean{}
 		for _, s := range a.Subjects {
 			titles[s.Name] = &ReviewTitle{ID: s.ID, Name: s.Name}
@@ -157,7 +180,10 @@ func (r *Review) reviewSessions(es []Entry, as []Activity, from Day) {
 				continue
 			}
 			x.Sessions++
-			days[e.Day] = true
+			if !days[e.Day] {
+				days[e.Day] = true
+				x.MonthDays[monthOf(e.Day)]++
+			}
 			minutes := 0
 			if e.Minutes == nil {
 				x.Untimed++
@@ -169,8 +195,13 @@ func (r *Review) reviewSessions(es []Entry, as []Activity, from Day) {
 				}
 			}
 			x.MonthMinutes[monthOf(e.Day)] += minutes
+			x.MonthSessions[monthOf(e.Day)]++
 			if t := titles[e.Subject]; t != nil {
 				t.Sessions++
+				if t.last != e.Day { // entries come day after day
+					t.last = e.Day
+					t.Days++
+				}
 				t.Minutes += minutes
 			}
 		}
@@ -347,11 +378,13 @@ func yearReview(tx *sql.Tx, at Day) (YearReview, error) {
 		return YearReview{}, err
 	}
 	out.Review = buildReview(es, as, ts, out.From, out.Through, l.today)
+	out.Review.Sleep = l.reviewSleep(out.From, out.Through)
 	for _, s := range usualStretches(l.first, Year, out.From, out.Through) {
 		if es, err = entries(tx, entryFilter{From: s.from, To: s.to}); err != nil {
 			return YearReview{}, err
 		}
 		previous := buildReview(es, as, ts, s.from, s.to, l.today)
+		previous.Sleep = l.reviewSleep(s.from, s.to)
 		out.Previous = &previous
 	}
 	return out, nil

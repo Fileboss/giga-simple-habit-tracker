@@ -1,7 +1,7 @@
 # giga-simple-habit-tracker
 
-A self-hosted journal of what you actually do: meals, sport, music, books, films, video games. Tell
-your AI agent, it logs it through [MCP](https://modelcontextprotocol.io); the web app shows the
+A self-hosted journal of what you actually do: meals, sleep, sport, music, books, films, video games,
+evenings out. Tell your AI agent, it logs it through [MCP](https://modelcontextprotocol.io); the web app shows the
 statistics. One Go binary, one SQLite file, a few MB of RAM.
 
 [Version française](README.fr.md)
@@ -11,7 +11,7 @@ statistics. One Go binary, one SQLite file, a few MB of RAM.
 The agent works out the calories, guesses the tags (vegetarian, restaurant…), files the run under your
 existing “Running”, and tells you if that dinner was already logged.
 
-![The year: days for each tag of the meals, books, films and games with the time spent on each, then the other activities month by month](docs/screenshots/review.png)
+![The year: days for each tag of the meals, sleep, books, films and games with the time spent on each, then the other activities month by month](docs/screenshots/review.png)
 
 <p align="center">
   <img src="docs/screenshots/activity.png" width="62%" alt="Video games: time by month, and hours spent on each title since the start">
@@ -20,6 +20,7 @@ existing “Running”, and tells you if that dinner was already logged.
 
 - **Statistics** by week, month and year, compared with your own usual pace.
 - **Time per title**: 18 h on *Age of Empires II*, with search so that nothing is entered twice.
+- **Sleep and sick days, as you tell them**: bedtime, wake time, good or bad night. No device needed.
 - **Your activities and tags**, and everything can be corrected by hand.
 - **Private**: no outgoing connection, JSON export. English or French, light and dark, on your phone too.
 
@@ -57,8 +58,8 @@ backup.
 
 ![Tables activities, subjects, entries and tags, and how they are linked](docs/diagrams/data-model.svg)
 
-An entry is either a session (activity, subject, minutes) or a meal (slot, menu, calories, tags); see
-[why](docs/adr/0003-two-entry-shapes-no-custom-measures.md). Three more tables hold the settings, the
+An entry is a session (activity, subject, minutes), a meal (slot, menu, calories, tags) or a night
+(bedtime, wake time, quality); see [why](docs/adr). Three more tables hold the settings, the
 browser sessions and the failed logins. Drawn with
 [simple-modelisation](https://github.com/Fileboss/simple-modelisation).
 

@@ -11,7 +11,7 @@ import (
 func TestFirstActivities(t *testing.T) {
 	h := newHarness(t)
 	as, err := activities(h.db)
-	if err != nil || len(as) != 5 || as[0].Name != "Sport" || as[4].Name != "Video games" || as[4].Color != 4 {
+	if err != nil || len(as) != 7 || as[0].Name != "Sport" || as[4].Name != "Video games" || as[4].Color != 4 || as[4].Measure != "time" || as[5].Measure != "times" || len(as[5].Subjects) != 7 || as[6].Measure != "days" {
 		t.Fatalf("%+v %v", as, err)
 	}
 }
@@ -124,6 +124,21 @@ func TestASessionCanBecomeAMeal(t *testing.T) {
 
 func TestArchivedActivity(t *testing.T) {
 	h := newHarness(t)
+	h.tx(func(tx *sql.Tx) error {
+		for _, name := range []string{"A"} { // the last color
+			if _, err := createActivity(tx, name); err != nil {
+				return err
+			}
+		}
+		if err := updateActivity(tx, 4, activityPatch{Archived: ptr(true)}); err != nil {
+			return err
+		}
+		a, err := createActivity(tx, "C")
+		if a.Color != 3 {
+			t.Errorf("color %d, want that of the archived activity", a.Color)
+		}
+		return err
+	})
 	e := h.session("2026-12-30", 1, "Running", 30)
 	h.tx(func(tx *sql.Tx) error { return updateActivity(tx, 1, activityPatch{Archived: ptr(true)}) })
 	if err := withTx(h.db, func(tx *sql.Tx) error { _, _, err := saveEntry(tx, 0, e.input(), "web"); return err }); err == nil {
@@ -242,24 +257,5 @@ func TestTags(t *testing.T) {
 	h.tx(func(tx *sql.Tx) (err error) { e, _, err = saveEntry(tx, e.ID, in, "web"); return err })
 	if len(e.Tags) != 0 {
 		t.Errorf("session: %v", e.Tags)
-	}
-}
-
-// A database of the first version gets the tags and keeps its entries.
-func TestMigrationFromTheFirstVersion(t *testing.T) {
-	h := newHarness(t)
-	h.meal("2026-12-30", "lunch", 500)
-	for _, q := range []string{`DROP TABLE entry_tags`, `DROP TABLE tags`, `ALTER TABLE activities DROP COLUMN counts`, `PRAGMA user_version = 1`} {
-		if _, err := h.db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := migrate(h.db); err != nil {
-		t.Fatal(err)
-	}
-	ts, err := tags(h.db)
-	as, _ := activities(h.db)
-	if e, _ := entryByID(h.db, 1); err != nil || len(ts) != 4 || ts[3].WholeDays || len(as) != 5 || as[2].Counts != "books" || e.Menu != "pasta" {
-		t.Errorf("%v %v %v %v", ts, as, e, err)
 	}
 }

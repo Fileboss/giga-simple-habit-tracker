@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -186,11 +187,13 @@ func TestStatsPages(t *testing.T) {
 	h.refused(h.request("GET", "/api/stats?period=decade", nil), http.StatusBadRequest)
 	h.refused(h.request("GET", "/api/stats/activities/99", nil), http.StatusNotFound)
 	h.refused(h.request("GET", "/api/stats/subjects/99", nil), http.StatusNotFound)
-	h.session("2026-10-15", 3, "Dune", 90)
+	dune := h.session("2026-10-15", 3, "Dune", 90)
+	var subject int64
+	h.db.QueryRow(`SELECT subject_id FROM entries WHERE id = ?`, dune.ID).Scan(&subject)
 	s := call[struct {
 		Subject Subject      `json:"subject"`
 		Trend   []TrendPoint `json:"trend"`
-	}](h, "GET", "/api/stats/subjects/1", nil)
+	}](h, "GET", fmt.Sprint("/api/stats/subjects/", subject), nil)
 	if s.Subject.Minutes != 90 || len(s.Trend) != 12 || s.Trend[11].Minutes != 90 || s.Trend[11].From != d("2026-10-01") {
 		t.Errorf("subject: %+v", s)
 	}
