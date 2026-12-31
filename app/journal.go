@@ -74,6 +74,7 @@ type Activity struct {
 	Name     string    `json:"name"`
 	Color    int       `json:"color"`
 	Archived bool      `json:"archived"`
+	Counts   string    `json:"counts"`  // "books": the subjects are titles, and their number means something
 	Entries  int       `json:"entries"` // trashed ones included: an activity still used cannot be deleted
 	Subjects []Subject `json:"subjects"`
 }
@@ -105,9 +106,9 @@ func (s Subject) matches(search string) bool {
 func activities(q querier) ([]Activity, error) {
 	out, err := collect(q, func(r *sql.Rows) (Activity, error) {
 		a := Activity{Subjects: []Subject{}}
-		err := r.Scan(&a.ID, &a.Name, &a.Color, &a.Archived, &a.Entries)
+		err := r.Scan(&a.ID, &a.Name, &a.Color, &a.Archived, &a.Counts, &a.Entries)
 		return a, err
-	}, `SELECT id, name, color, archived, (SELECT COUNT(*) FROM entries e WHERE e.activity_id = a.id) FROM activities a ORDER BY id`)
+	}, `SELECT id, name, color, archived, counts, (SELECT COUNT(*) FROM entries e WHERE e.activity_id = a.id) FROM activities a ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +189,7 @@ type activityPatch struct {
 	Name     *string `json:"name"`
 	Color    *int    `json:"color"`
 	Archived *bool   `json:"archived"`
+	Counts   *string `json:"counts"`
 }
 
 func updateActivity(tx *sql.Tx, id int64, p activityPatch) error {
@@ -219,7 +221,12 @@ func updateActivity(tx *sql.Tx, id int64, p activityPatch) error {
 	if p.Archived != nil {
 		a.Archived = *p.Archived
 	}
-	_, err = tx.Exec(`UPDATE activities SET name = ?, match_key = ?, color = ?, archived = ? WHERE id = ?`, a.Name, matchKey(a.Name), a.Color, a.Archived, id)
+	if p.Counts != nil {
+		if a.Counts, err = cleanName(*p.Counts); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`UPDATE activities SET name = ?, match_key = ?, color = ?, archived = ?, counts = ? WHERE id = ?`, a.Name, matchKey(a.Name), a.Color, a.Archived, a.Counts, id)
 	return err
 }
 
@@ -308,15 +315,17 @@ type Tag struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Meaning string `json:"meaning"`
-	Meals   int    `json:"meals"`
+	// WholeDays: count the days when every meal carries the tag, or else those with at least one.
+	WholeDays bool `json:"whole_days"`
+	Meals     int  `json:"meals"`
 }
 
 // tags returns every tag in creation order, with the number of meals that carry it.
 func tags(q querier) ([]Tag, error) {
 	return collect(q, func(r *sql.Rows) (t Tag, err error) {
-		err = r.Scan(&t.ID, &t.Name, &t.Meaning, &t.Meals)
+		err = r.Scan(&t.ID, &t.Name, &t.Meaning, &t.WholeDays, &t.Meals)
 		return t, err
-	}, `SELECT t.id, t.name, t.meaning, COUNT(e.id) FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id
+	}, `SELECT t.id, t.name, t.meaning, t.whole_days, COUNT(e.id) FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id
 		LEFT JOIN entries e ON e.id = et.entry_id AND e.deleted_at IS NULL GROUP BY t.id ORDER BY t.id`)
 }
 
@@ -350,17 +359,19 @@ func createTag(tx *sql.Tx, name, meaning string) (Tag, error) {
 		return Tag{}, err
 	}
 	id, err := res.LastInsertId()
-	return Tag{ID: id, Name: name, Meaning: meaning}, err
+	return Tag{ID: id, Name: name, Meaning: meaning, WholeDays: true}, err
 }
 
 type tagPatch struct {
-	Name    *string `json:"name"`
-	Meaning *string `json:"meaning"`
+	Name      *string `json:"name"`
+	Meaning   *string `json:"meaning"`
+	WholeDays *bool   `json:"whole_days"`
 }
 
 func updateTag(tx *sql.Tx, id int64, p tagPatch) error {
 	var name, meaning string
-	if err := tx.QueryRow(`SELECT name, meaning FROM tags WHERE id = ?`, id).Scan(&name, &meaning); err != nil {
+	var whole bool
+	if err := tx.QueryRow(`SELECT name, meaning, whole_days FROM tags WHERE id = ?`, id).Scan(&name, &meaning, &whole); err != nil {
 		return notFound(err)
 	}
 	if p.Name != nil {
@@ -369,11 +380,14 @@ func updateTag(tx *sql.Tx, id int64, p tagPatch) error {
 	if p.Meaning != nil {
 		meaning = *p.Meaning
 	}
+	if p.WholeDays != nil {
+		whole = *p.WholeDays
+	}
 	name, meaning, err := checkTag(tx, id, name, meaning)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE tags SET name = ?, match_key = ?, meaning = ? WHERE id = ?`, name, matchKey(name), meaning, id)
+	_, err = tx.Exec(`UPDATE tags SET name = ?, match_key = ?, meaning = ?, whole_days = ? WHERE id = ?`, name, matchKey(name), meaning, whole, id)
 	return err
 }
 

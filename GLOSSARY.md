@@ -65,7 +65,7 @@ The Owner's own average over the previous periods (four weeks, three months or o
 _Avoid_: Goal, objective, target, streak
 
 **Review**:
-A year in figures: totals, records and habits, next to the year before at the same date.
+What a year was made of, next to the year before at the same date.
 _Avoid_: Report, dashboard, KPIs
 
 **Whole day**:

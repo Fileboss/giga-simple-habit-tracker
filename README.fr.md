@@ -27,8 +27,8 @@ te prévient si ce dîner était déjà noté.
   précédentes, tendance, calendriers de l'année et du mois.
 - **Temps par titre** : 6 h 30 sur *Le Seigneur des anneaux*, 18 h sur *Age of Empires II*. Les titres
   existants sont proposés pendant la saisie, et l'agent les cherche, pour ne pas en créer deux fois.
-- **Le bilan de l'année** : jours entièrement végétariens, nombre de livres, films et jeux, durées,
-  records, habitudes, comparés à l'année d'avant.
+- **Le bilan de l'année** : combien de jours végétariens, combien de livres, films et jeux et pour
+  quelle durée, temps consacré à chaque activité, à côté de l'année d'avant.
 - **Tes activités** : sport, musique, lecture, films et jeux vidéo au départ ; tu peux en ajouter,
   renommer, archiver, et fusionner des sujets.
 - **Tout se corrige à la main**, et une entrée supprimée se rétablit pendant 30 jours.

@@ -66,30 +66,31 @@ func migrate(db *sql.DB) error {
 	if version > len(names) {
 		return fmt.Errorf(T("err.newerDB"), version, len(names))
 	}
-	for i := version; i < len(names); i++ {
-		body, err := migrationsFS.ReadFile(names[i])
-		if err != nil {
-			return err
-		}
-		err = withTx(db, func(tx *sql.Tx) error {
-			if _, err := tx.Exec(string(body)); err != nil {
+	if version == len(names) {
+		return nil
+	}
+	// All or nothing. The first content comes last: it is written by today's code, for today's tables.
+	return withTx(db, func(tx *sql.Tx) error {
+		for _, name := range names[version:] {
+			body, err := migrationsFS.ReadFile(name)
+			if err != nil {
 				return err
 			}
+			if _, err := tx.Exec(string(body)); err != nil {
+				return fmt.Errorf("migration %s: %w", name, err)
+			}
+		}
+		for i := version; i < len(names); i++ {
 			if err := firstContent(tx, i); err != nil {
 				return err
 			}
-			_, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1))
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("migration %s: %w", names[i], err)
 		}
-	}
-	return nil
+		_, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", len(names)))
+		return err
+	})
 }
 
-// firstContent adds what the owner starts with, in the language of the instance, to the tables a
-// migration has just created.
+// firstContent adds what the owner starts with, in the language of the instance, for one migration.
 func firstContent(tx *sql.Tx, migration int) error {
 	switch migration {
 	case 0:
@@ -103,6 +104,15 @@ func firstContent(tx *sql.Tx, migration int) error {
 			if _, err := createTag(tx, T(key), T(key+".meaning")); err != nil {
 				return err
 			}
+		}
+	case 2:
+		for _, key := range []string{"activity.reading", "activity.films", "activity.games"} {
+			if _, err := tx.Exec(`UPDATE activities SET counts = ? WHERE match_key = ?`, T(key+".counts"), matchKey(T(key))); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`UPDATE tags SET whole_days = 0 WHERE match_key = ?`, matchKey(T("tag.restaurant"))); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -45,7 +45,7 @@ func (a *App) mcpHandler() http.Handler {
 		"Use it before logging a book, a film or a game, to reuse its exact title, and to answer questions such as how long the owner has spent on one.", read, mcpFindSubjects)
 	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, average estimated calories, and number of meals per tag. "+
 		"Name an activity to also get the split by subject and the trend.", read, mcpStats)
-	tool(a, s, "get_year_review", "A year in figures, compared with the year before at the same date: days entirely vegetarian or with a restaurant meal (every tag), number of different books, films and games, time spent, records, habits by weekday, most frequent menus. "+
+	tool(a, s, "get_year_review", "A year in figures, compared with the year before at the same date: days entirely vegetarian or with a restaurant meal (every tag), number of different books, films and games, time spent, longest runs, average calories by weekday, most frequent menus. "+
 		"Use it for questions about a whole year.", read, mcpYearReview)
 	tool(a, s, "create_activity", "Create a new activity. Only after the owner has explicitly agreed: activities structure all their statistics.", add, mcpCreateActivity)
 

@@ -10,21 +10,11 @@ import (
 
 // The review: a year in figures. Like stats.go it works on plain data, here the entries of the year.
 
+// Nothing is added up across activities: hours of sport and hours of video games make no total.
 type Review struct {
-	Days       int `json:"days"` // days of the year so far
-	LoggedDays int `json:"logged_days"`
-
-	Sessions   int              `json:"sessions"`
-	Minutes    int              `json:"minutes"`
-	ActiveDays int              `json:"days_with_a_session"`
-	Titles     int              `json:"different_titles"`
+	Days       int              `json:"days"` // days of the year so far
+	LoggedDays int              `json:"logged_days"`
 	Activities []ReviewActivity `json:"activities"`
-	TopTitles  []ReviewTitle    `json:"most_time_spent_on"`
-
-	BusiestDay     *DayMinutes    `json:"busiest_day"`
-	BusiestMonth   *DayMinutes    `json:"busiest_month"` // day is the first of the month
-	LongestSession *ReviewSession `json:"longest_session"`
-	WeekdayMinutes [7]int         `json:"average_minutes_by_weekday"` // from Monday
 
 	Meals           int          `json:"meals"`
 	DifferentMenus  int          `json:"different_menus"`
@@ -40,35 +30,34 @@ type Review struct {
 }
 
 type ReviewActivity struct {
-	ID        int64          `json:"activity_id"`
-	Name      string         `json:"name"`
-	Color     int            `json:"color"`
-	Sessions  int            `json:"sessions"`
-	Minutes   int            `json:"minutes"`
-	Untimed   int            `json:"sessions_without_duration"`
-	Days      int            `json:"days"`
-	Titles    int            `json:"different_titles"`
-	NewTitles int            `json:"new_titles"` // never met before this year
-	Average   int            `json:"average_minutes"`
-	Top       *ReviewTitle   `json:"most_time_spent_on"`
-	Longest   *ReviewSession `json:"longest_session"`
-	Run       *Run           `json:"most_days_in_a_row"`
+	ID           int64          `json:"activity_id"`
+	Name         string         `json:"name"`
+	Color        int            `json:"color"`
+	Counts       string         `json:"counts"` // see Activity
+	Sessions     int            `json:"sessions"`
+	Minutes      int            `json:"minutes"`
+	Untimed      int            `json:"sessions_without_duration"`
+	Days         int            `json:"days"`
+	TitleCount   int            `json:"different_titles"`
+	NewTitles    int            `json:"new_titles"` // never met before this year
+	Titles       []ReviewTitle  `json:"titles"`     // most time first
+	Average      int            `json:"average_minutes"`
+	Longest      *ReviewSession `json:"longest_session"`
+	Run          *Run           `json:"most_days_in_a_row"`
+	MonthMinutes [12]int        `json:"minutes_by_month"`
 }
 
 type ReviewTitle struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
-	Activity string `json:"activity"`
-	Color    int    `json:"color"`
 	Sessions int    `json:"sessions"`
 	Minutes  int    `json:"minutes"`
 }
 
 type ReviewSession struct {
-	Day      Day    `json:"day"`
-	Activity string `json:"activity"`
-	Subject  string `json:"subject,omitempty"`
-	Minutes  int    `json:"minutes"`
+	Day     Day    `json:"day"`
+	Subject string `json:"subject,omitempty"`
+	Minutes int    `json:"minutes"`
 }
 
 type ReviewSlot struct {
@@ -87,11 +76,10 @@ type ReviewTag struct {
 	SomeDays        int  `json:"days_with_at_least_one"`
 	AverageCalories *int `json:"average_estimated_calories_per_meal"`
 	Run             *Run `json:"most_whole_days_in_a_row"`
-}
-
-type DayMinutes struct {
-	Day     Day `json:"day"`
-	Minutes int `json:"minutes"`
+	// Counted is the figure the owner chose for this tag, WholeDays or SomeDays; and by month.
+	CountsWholeDays bool    `json:"counts_whole_days"`
+	Counted         int     `json:"counted_days"`
+	MonthDays       [12]int `json:"counted_days_by_month"`
 }
 
 type DayCalories struct {
@@ -143,31 +131,32 @@ func (m mean) value() *int {
 func weekdayOf(d Day) int { return int(d - Week.start(d)) }
 
 func buildReview(es []Entry, as []Activity, ts []Tag, from, through, today Day) Review {
-	r := Review{Days: int(through - from + 1), Activities: []ReviewActivity{}, TopTitles: []ReviewTitle{}, TopMenus: []MenuCount{}, Slots: []ReviewSlot{}, Tags: []ReviewTag{}}
+	r := Review{Days: int(through - from + 1), Activities: []ReviewActivity{}, TopMenus: []MenuCount{}, Slots: []ReviewSlot{}, Tags: []ReviewTag{}}
 	logged := map[Day]bool{}
 	for _, e := range es {
 		logged[e.Day] = true
 	}
 	r.LoggedDays = len(logged)
-	r.reviewSessions(es, as, from, through)
+	r.reviewSessions(es, as, from)
 	r.reviewMeals(es, ts, today)
 	return r
 }
 
-func (r *Review) reviewSessions(es []Entry, as []Activity, from, through Day) {
-	perDay, perMonth, active := map[Day]int{}, map[Day]int{}, map[Day]bool{}
+func monthOf(d Day) int { return int(d.date().Month()) - 1 }
+
+func (r *Review) reviewSessions(es []Entry, as []Activity, from Day) {
 	for _, a := range as {
-		x := ReviewActivity{ID: a.ID, Name: a.Name, Color: a.Color}
+		x := ReviewActivity{ID: a.ID, Name: a.Name, Color: a.Color, Counts: a.Counts, Titles: []ReviewTitle{}}
 		days, titles, timed := map[Day]bool{}, map[string]*ReviewTitle{}, mean{}
 		for _, s := range a.Subjects {
-			titles[s.Name] = &ReviewTitle{ID: s.ID, Name: s.Name, Activity: a.Name, Color: a.Color}
+			titles[s.Name] = &ReviewTitle{ID: s.ID, Name: s.Name}
 		}
 		for _, e := range es {
 			if e.ActivityID != a.ID {
 				continue
 			}
 			x.Sessions++
-			days[e.Day], active[e.Day] = true, true
+			days[e.Day] = true
 			minutes := 0
 			if e.Minutes == nil {
 				x.Untimed++
@@ -175,11 +164,10 @@ func (r *Review) reviewSessions(es []Entry, as []Activity, from, through Day) {
 				minutes = *e.Minutes
 				timed.add(minutes)
 				if x.Longest == nil || minutes > x.Longest.Minutes {
-					x.Longest = &ReviewSession{e.Day, a.Name, e.Subject, minutes}
+					x.Longest = &ReviewSession{e.Day, e.Subject, minutes}
 				}
 			}
-			perDay[e.Day] += minutes
-			perMonth[Month.start(e.Day)] += minutes
+			x.MonthMinutes[monthOf(e.Day)] += minutes
 			if t := titles[e.Subject]; t != nil {
 				t.Sessions++
 				t.Minutes += minutes
@@ -189,58 +177,24 @@ func (r *Review) reviewSessions(es []Entry, as []Activity, from, through Day) {
 			continue
 		}
 		for _, s := range a.Subjects {
-			t := titles[s.Name]
-			if t.Sessions == 0 {
-				continue
-			}
-			x.Titles++
-			if s.FirstDay != nil && *s.FirstDay >= from {
-				x.NewTitles++
-			}
-			if t.Minutes > 0 {
-				r.TopTitles = append(r.TopTitles, *t)
-				if x.Top == nil || t.Minutes > x.Top.Minutes {
-					x.Top = t
+			if t := titles[s.Name]; t.Sessions > 0 {
+				x.Titles = append(x.Titles, *t)
+				if s.FirstDay != nil && *s.FirstDay >= from {
+					x.NewTitles++
 				}
 			}
 		}
+		slices.SortStableFunc(x.Titles, func(a, b ReviewTitle) int {
+			return cmp.Or(cmp.Compare(b.Minutes, a.Minutes), cmp.Compare(b.Sessions, a.Sessions))
+		})
+		x.TitleCount = len(x.Titles)
+		x.Titles = x.Titles[:min(len(x.Titles), 50)]
 		x.Minutes, x.Days, x.Run = timed.sum, len(days), longestRun(days)
 		if v := timed.value(); v != nil {
 			x.Average = *v
 		}
-		if x.Longest != nil && (r.LongestSession == nil || x.Longest.Minutes > r.LongestSession.Minutes) {
-			r.LongestSession = x.Longest
-		}
-		r.Sessions += x.Sessions
-		r.Minutes += x.Minutes
-		r.Titles += x.Titles
 		r.Activities = append(r.Activities, x)
 	}
-	r.ActiveDays = len(active)
-	r.BusiestDay, r.BusiestMonth = busiest(perDay), busiest(perMonth)
-	slices.SortStableFunc(r.Activities, func(a, b ReviewActivity) int { return cmp.Compare(b.Minutes, a.Minutes) })
-	slices.SortStableFunc(r.TopTitles, func(a, b ReviewTitle) int { return cmp.Compare(b.Minutes, a.Minutes) })
-	r.TopTitles = r.TopTitles[:min(len(r.TopTitles), 10)]
-
-	var weekdays [7]mean // days without a session count for zero
-	for d := from; d <= through; d++ {
-		weekdays[weekdayOf(d)].add(perDay[d])
-	}
-	for i, w := range weekdays {
-		if v := w.value(); v != nil {
-			r.WeekdayMinutes[i] = *v
-		}
-	}
-}
-
-func busiest(m map[Day]int) *DayMinutes {
-	var best *DayMinutes
-	for d, n := range m {
-		if n > 0 && (best == nil || n > best.Minutes || n == best.Minutes && d < best.Day) {
-			best = &DayMinutes{d, n}
-		}
-	}
-	return best
 }
 
 func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
@@ -295,9 +249,9 @@ func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
 		menus[key].Meals++
 	}
 
-	whole, some := map[string]map[Day]bool{}, map[string]int{}
+	whole, some := map[string]map[Day]bool{}, map[string]map[Day]bool{}
 	for _, t := range ts {
-		whole[t.Name] = map[Day]bool{}
+		whole[t.Name], some[t.Name] = map[Day]bool{}, map[Day]bool{}
 	}
 	var calories mean
 	var weekdays [7]mean
@@ -306,7 +260,7 @@ func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
 			r.FullMealDays++
 		}
 		for t, n := range d.tags {
-			some[t]++
+			some[t][day] = true
 			if n == d.Meals && d.Meals >= 2 && day < today {
 				whole[t][day] = true
 			}
@@ -339,8 +293,17 @@ func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
 		r.Slots = append(r.Slots, x)
 	}
 	for _, t := range ts {
-		r.Tags = append(r.Tags, ReviewTag{Name: t.Name, Meals: tagMeals[t.Name], WholeDays: len(whole[t.Name]), SomeDays: some[t.Name],
-			AverageCalories: tagCalories[t.Name].value(), Run: longestRun(whole[t.Name])})
+		x := ReviewTag{Name: t.Name, Meals: tagMeals[t.Name], WholeDays: len(whole[t.Name]), SomeDays: len(some[t.Name]),
+			AverageCalories: tagCalories[t.Name].value(), Run: longestRun(whole[t.Name]), CountsWholeDays: t.WholeDays}
+		counted := some[t.Name]
+		if t.WholeDays {
+			counted = whole[t.Name]
+		}
+		x.Counted = len(counted)
+		for d := range counted {
+			x.MonthDays[monthOf(d)]++
+		}
+		r.Tags = append(r.Tags, x)
 	}
 	r.DifferentMenus = len(menus)
 	for _, m := range menus {

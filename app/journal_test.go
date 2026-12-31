@@ -239,7 +239,7 @@ func TestTags(t *testing.T) {
 func TestMigrationFromTheFirstVersion(t *testing.T) {
 	h := newHarness(t)
 	h.meal("2026-12-30", "lunch", 500)
-	for _, q := range []string{`DROP TABLE entry_tags`, `DROP TABLE tags`, `PRAGMA user_version = 1`} {
+	for _, q := range []string{`DROP TABLE entry_tags`, `DROP TABLE tags`, `ALTER TABLE activities DROP COLUMN counts`, `PRAGMA user_version = 1`} {
 		if _, err := h.db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +249,7 @@ func TestMigrationFromTheFirstVersion(t *testing.T) {
 	}
 	ts, err := tags(h.db)
 	as, _ := activities(h.db)
-	if e, _ := entryByID(h.db, 1); err != nil || len(ts) != 4 || len(as) != 5 || e.Menu != "pasta" {
+	if e, _ := entryByID(h.db, 1); err != nil || len(ts) != 4 || ts[3].WholeDays || len(as) != 5 || as[2].Counts != "books" || e.Menu != "pasta" {
 		t.Errorf("%v %v %v %v", ts, as, e, err)
 	}
 }

@@ -27,8 +27,8 @@ and tells you if that dinner was already logged.
   previous periods, trend, year and month calendars.
 - **Time per title**: 6 h 30 on *The Lord of the Rings*, 18 h on *Age of Empires II*. Existing titles are
   proposed as you type, and the agent looks them up, so that a title is not entered twice.
-- **A year in review**: days entirely vegetarian, number of books, films and games, time spent, records,
-  habits, compared with the year before.
+- **A year in review**: how many days were vegetarian, how many books, films and games and for how
+  long, time given to each activity, next to the year before.
 - **Your activities**: sport, music, reading, films and video games to start with; add, rename, archive, merge subjects.
 - **Everything can be corrected by hand**, and a deleted entry restored for 30 days.
 - **Your data stays yours**: no outgoing connection, JSON export.

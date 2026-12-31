@@ -31,9 +31,12 @@ reasons behind the structuring choices are in [adr](adr).
 - Meals: Estimated calories per Day, and the average over Counted days, saying how many there are. The
   current week shows the last seven Days instead, too short as it is.
 - Share of the Meals that carry each Tag.
-- Review of a year, next to the year before at the same date: total time, active Days, number of
-  different books, films and games and how many are new, records, habits by weekday, Whole days of each
-  Tag, average Estimated calories by Slot and by Tag, most frequent Menus.
+- Review of a year, next to the year before at the same date, in three parts: how many Days for each
+  Tag; how many books, films and games, for how long, and which ones; the time given to each other
+  Activity. Nothing is added up across Activities, which would mean nothing.
+- An Activity says whether its Subjects are counted, and as what (books); a Tag whether it counts Whole
+  days or Days with at least one Meal.
+- The Agent has more figures than the page: longest runs, habits by weekday, most frequent Menus.
 - Year calendar with one square per Day. Under every view, a month calendar: choosing a Day shows its
   Entries, which can be corrected there. There is no separate list of Entries.
 
