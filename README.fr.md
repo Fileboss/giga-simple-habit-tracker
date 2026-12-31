@@ -17,6 +17,8 @@ te prévient si ce dîner était déjà noté.
 |---|---|
 | ![Jeux vidéo : temps par mois, et heures passées sur chaque titre depuis le début](docs/screenshots/activity.fr.png) | <img src="docs/screenshots/phone.fr.png" width="300" alt="Calendrier du mois sur téléphone : une barre par activité et les calories de chaque jour"> |
 
+![L'année : jours pour chaque tag de repas, puis livres, films et jeux avec le temps passé sur chacun, puis les autres activités mois par mois](docs/screenshots/review.fr.png)
+
 ## Fonctions
 
 - **Deux sortes d'entrées** : les séances (activité, sujet, durée) et les repas (menu, calories estimées

@@ -13,7 +13,7 @@ reasons behind the structuring choices are in [adr](adr).
 - A Meal has a Slot, a Menu, and optional Estimated calories with their Breakdown. No protein,
   carbohydrate or fat. The Agent has to give both; they are optional by hand.
 - A Meal can carry Tags: vegetarian, vegan, healthy and restaurant to start with. The Owner can add,
-  rename and delete them, and write what each one means.
+  rename and delete them, choose their color, and write what each one means.
 - Sport, music, reading, films and video games exist from the start. The Owner can add, rename and archive Activities,
   and merge two Subjects.
 - Typing a Subject searches the ones already used in the Activity, by words in any order, without case

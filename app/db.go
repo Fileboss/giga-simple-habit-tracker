@@ -114,6 +114,13 @@ func firstContent(tx *sql.Tx, migration int) error {
 		if _, err := tx.Exec(`UPDATE tags SET whole_days = 0 WHERE match_key = ?`, matchKey(T("tag.restaurant"))); err != nil {
 			return err
 		}
+	case 3:
+		// Easy to tell apart side by side, for color-blind eyes too: green, violet, blue, orange.
+		for key, color := range map[string]int{"tag.vegetarian": 0, "tag.vegan": 6, "tag.healthy": 4, "tag.restaurant": 2} {
+			if _, err := tx.Exec(`UPDATE tags SET color = ? WHERE match_key = ?`, color, matchKey(T(key))); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

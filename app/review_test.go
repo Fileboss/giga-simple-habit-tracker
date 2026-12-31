@@ -43,6 +43,9 @@ func TestReviewCountsWholeDays(t *testing.T) {
 	if v := r.Tags[3]; v.CountsWholeDays {
 		t.Error("restaurant counts whole days")
 	}
+	if m := r.MonthCalories; m[0] != nil || m[11] == nil || *m[11] != 1200 {
+		t.Errorf("calories by month: %v", m)
+	}
 	if r.FullMealDays != 3 || r.CountedDays != 3 || *r.AverageCalories != 1200 || r.DifferentMenus != 1 || r.TopMenus[0].Meals != 9 {
 		t.Errorf("%+v", r)
 	}

@@ -17,6 +17,8 @@ and tells you if that dinner was already logged.
 |---|---|
 | ![Video games: time by month, and hours spent on each title since the start](docs/screenshots/activity.png) | <img src="docs/screenshots/phone.png" width="300" alt="Month calendar on a phone: one bar per activity and the calories of each day"> |
 
+![The year: days for each tag of the meals, then books, films and games with the time spent on each, then the other activities month by month](docs/screenshots/review.png)
+
 ## Features
 
 - **Two kinds of entries**: sessions (activity, subject, duration) and meals (menu, calories

@@ -317,15 +317,16 @@ type Tag struct {
 	Meaning string `json:"meaning"`
 	// WholeDays: count the days when every meal carries the tag, or else those with at least one.
 	WholeDays bool `json:"whole_days"`
+	Color     int  `json:"color"`
 	Meals     int  `json:"meals"`
 }
 
 // tags returns every tag in creation order, with the number of meals that carry it.
 func tags(q querier) ([]Tag, error) {
 	return collect(q, func(r *sql.Rows) (t Tag, err error) {
-		err = r.Scan(&t.ID, &t.Name, &t.Meaning, &t.WholeDays, &t.Meals)
+		err = r.Scan(&t.ID, &t.Name, &t.Meaning, &t.WholeDays, &t.Color, &t.Meals)
 		return t, err
-	}, `SELECT t.id, t.name, t.meaning, t.whole_days, COUNT(e.id) FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id
+	}, `SELECT t.id, t.name, t.meaning, t.whole_days, t.color, COUNT(e.id) FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id
 		LEFT JOIN entries e ON e.id = et.entry_id AND e.deleted_at IS NULL GROUP BY t.id ORDER BY t.id`)
 }
 
@@ -354,24 +355,35 @@ func createTag(tx *sql.Tx, name, meaning string) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	res, err := tx.Exec(`INSERT INTO tags (name, match_key, meaning) VALUES (?, ?, ?)`, name, matchKey(name), meaning)
+	all, err := tags(tx)
+	if err != nil {
+		return Tag{}, err
+	}
+	used := make([]int, colorCount)
+	for _, t := range all {
+		used[t.Color%colorCount]++
+	}
+	color := slices.Index(used, slices.Min(used))
+	res, err := tx.Exec(`INSERT INTO tags (name, match_key, meaning, color) VALUES (?, ?, ?, ?)`, name, matchKey(name), meaning, color)
 	if err != nil {
 		return Tag{}, err
 	}
 	id, err := res.LastInsertId()
-	return Tag{ID: id, Name: name, Meaning: meaning, WholeDays: true}, err
+	return Tag{ID: id, Name: name, Meaning: meaning, WholeDays: true, Color: color}, err
 }
 
 type tagPatch struct {
 	Name      *string `json:"name"`
 	Meaning   *string `json:"meaning"`
 	WholeDays *bool   `json:"whole_days"`
+	Color     *int    `json:"color"`
 }
 
 func updateTag(tx *sql.Tx, id int64, p tagPatch) error {
 	var name, meaning string
 	var whole bool
-	if err := tx.QueryRow(`SELECT name, meaning, whole_days FROM tags WHERE id = ?`, id).Scan(&name, &meaning, &whole); err != nil {
+	var color int
+	if err := tx.QueryRow(`SELECT name, meaning, whole_days, color FROM tags WHERE id = ?`, id).Scan(&name, &meaning, &whole, &color); err != nil {
 		return notFound(err)
 	}
 	if p.Name != nil {
@@ -383,11 +395,17 @@ func updateTag(tx *sql.Tx, id int64, p tagPatch) error {
 	if p.WholeDays != nil {
 		whole = *p.WholeDays
 	}
+	if p.Color != nil {
+		if *p.Color < 0 || *p.Color >= colorCount {
+			return invalid("err.badRequest")
+		}
+		color = *p.Color
+	}
 	name, meaning, err := checkTag(tx, id, name, meaning)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE tags SET name = ?, match_key = ?, meaning = ?, whole_days = ? WHERE id = ?`, name, matchKey(name), meaning, whole, id)
+	_, err = tx.Exec(`UPDATE tags SET name = ?, match_key = ?, meaning = ?, whole_days = ?, color = ? WHERE id = ?`, name, matchKey(name), meaning, whole, color, id)
 	return err
 }
 

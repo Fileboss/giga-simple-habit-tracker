@@ -210,6 +210,16 @@ func TestTags(t *testing.T) {
 	if s := stats(); s["Vegan"] != 1 || s["Healthy"] != 0 || len(s) != 4 {
 		t.Errorf("%v", s)
 	}
+	h.tx(func(tx *sql.Tx) error {
+		extra, err := createTag(tx, "Spicy", "")
+		if extra.Color != 1 { // the first one no other tag uses
+			t.Errorf("color: %+v", extra)
+		}
+		return errors.Join(err, updateTag(tx, extra.ID, tagPatch{Color: ptr(7)}), deleteTag(tx, extra.ID))
+	})
+	if err := withTx(h.db, func(tx *sql.Tx) error { return updateTag(tx, 1, tagPatch{Color: ptr(8)}) }); err == nil {
+		t.Error("unknown color accepted")
+	}
 	h.tx(func(tx *sql.Tx) error { return updateTag(tx, 2, tagPatch{Name: ptr("Plant-based")}) })
 	if err := withTx(h.db, func(tx *sql.Tx) error { return updateTag(tx, 2, tagPatch{Name: ptr("healthy")}) }); err == nil {
 		t.Error("two tags with the same name")

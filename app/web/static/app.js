@@ -142,6 +142,7 @@ function render() {
 }
 
 const color = (i) => `--c:var(--a${i})`;
+const tagColor = (name) => color(state.tags.find((t) => t.name === name)?.color ?? 0);
 const ACT = (id) => state.activities.find((a) => a.id === id);
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
 
@@ -215,7 +216,7 @@ function entry(e, trash = false) {
   const s = e.kind === 'session';
   const sub = [trash && dayName(e.day), s ? e.activity : m(e.slot), e.time, e.note, e.breakdown].filter(Boolean).map(esc).join(' · ');
   const body = `<span class="t"><span class="dot"></span>${esc(s ? e.subject || e.activity : e.menu)}</span>
-    <span class="v num">${s ? (e.minutes ? dur(e.minutes) : m('untimed')) : e.estimated_calories == null ? m('notEstimated') : kcal(e.estimated_calories)}</span><span class="sub">${sub}</span>${e.tags?.length ? `<span class="pills">${e.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}`;
+    <span class="v num">${s ? (e.minutes ? dur(e.minutes) : m('untimed')) : e.estimated_calories == null ? m('notEstimated') : kcal(e.estimated_calories)}</span><span class="sub">${sub}</span>${e.tags?.length ? `<span class="pills">${e.tags.map((t) => `<span data-s="${tagColor(t)}">${esc(t)}</span>`).join('')}</span>` : ''}`;
   const c = s ? color(ACT(e.activity_id)?.color ?? 0) : '--c:var(--meal)';
   return trash ? `<div class="entry" data-s="${c}">${body}<button class="plain small" data-act="restore" data-id="${e.id}">${m('restore')}</button></div>`
     : `<button class="entry" data-act="edit" data-id="${e.id}" data-s="${c}">${body}</button>`;
@@ -344,7 +345,7 @@ function meals(r) {
     <div class="figures"><div><b class="num">${a.v == null ? '—' : kcalAvg(a.v)}</b>${a.v == null ? m('noAverage') : `${m('perDay')}, ${a.name}`}<br><span class="soft small">${m('countedDays', { n: a.n })}</span></div>
       ${d.stats.usual_average == null ? '' : `<div><b class="num">${kcalAvg(d.stats.usual_average)}</b>${byPeriod('before', d.period)}</div>`}</div>
     <section><h2>${m(d.months ? 'caloriesByMonth' : 'caloriesByDay')}</h2>${chart}</section>
-    ${d.stats.meals && d.tags.some((x) => x.meals) ? `<section><h2>${m('byTag')}</h2><div class="split" data-s="--c:var(--meal)">${d.tags.map((x) => `<span>${esc(x.name)}</span><i data-s="width:${x.meals / d.stats.meals * 100}%" data-tip="${esc(x.name)}\n${m('mealCount', { n: x.meals })} / ${num(d.stats.meals)}"></i><span class="num soft">${Math.round(x.meals / d.stats.meals * 100)} %</span>`).join('')}</div></section>` : ''}
+    ${d.stats.meals && d.tags.some((x) => x.meals) ? `<section><h2>${m('byTag')}</h2><div class="split">${d.tags.map((x) => `<span>${esc(x.name)}</span><i data-s="${tagColor(x.name)};width:${x.meals / d.stats.meals * 100}%" data-tip="${esc(x.name)}\n${m('mealCount', { n: x.meals })} / ${num(d.stats.meals)}"></i><span class="num soft">${Math.round(x.meals / d.stats.meals * 100)} %</span>`).join('')}</div></section>` : ''}
     <section><h2>${year}</h2>${heat(year, '--c:var(--meal)', mealLevel)}</section>${calendar(d, { sessions: () => false })}`;
 }
 
@@ -362,23 +363,25 @@ function review(r) {
   const months = (values, show) => bars(values.map((v, i) => { const d = `${s.from.slice(0, 4)}-${String(i + 1).padStart(2, '0')}-01`; return { v, t: monthLetter(d), tip: `${monthName(d)}\n${show(v)}` }; }), 44, { c: '', ticks: false });
 
   const tags = x.tags.filter((t) => t.meals), names = (whole) => tags.filter((t) => t.counts_whole_days === whole).map((t) => t.name).join(', ');
-  const eaten = tags.map((t) => `<div class="fact"><h3>${esc(t.name)}</h3><b class="num">${m('dayCount', { n: t.counted_days })}</b>${before(old?.tags.find((o) => o.name === t.name)?.counted_days)}${months(t.counted_days_by_month, (n) => m('dayCount', { n }))}</div>`);
-  if (x.average_estimated_calories_per_day != null) eaten.push(`<div class="fact"><h3>${m('caloriesWord')}</h3><b class="num">${kcalAvg(x.average_estimated_calories_per_day)}</b><span class="soft small">${m('perDay')}</span></div>`);
+  const eaten = tags.map((t) => `<div class="fact" data-s="${tagColor(t.name)}"><h3>${esc(t.name)}</h3><b class="num">${m('dayCount', { n: t.counted_days })}</b>${before(old?.tags.find((o) => o.name === t.name)?.counted_days)}${months(t.counted_days_by_month, (n) => m('dayCount', { n }))}</div>`);
+  if (x.average_estimated_calories_per_day != null) eaten.push(`<div class="fact" data-s="--c:var(--meal)"><h3>${m('caloriesWord')}</h3><b class="num">${kcalAvg(x.average_estimated_calories_per_day)}</b><span class="soft small">${m('perDay')}</span>${months(x.average_calories_by_month.map((v) => v || 0), (v) => v ? `${kcalAvg(v)} ${m('perDay')}` : m('noAverage'))}</div>`);
 
   const titled = x.activities.filter((a) => a.counts && a.different_titles), others = x.activities.filter((a) => !titled.includes(a)), shown = 6;
   const shelf = (a) => { const o = oldActivity(a), rest = a.different_titles - Math.min(shown, a.titles.length);
-    return `<div class="shelf" data-s="${color(a.color)}"><b class="num">${counted(a.different_titles, a.counts)}</b><p>${[a.minutes && dur(a.minutes), before(o && [o.different_titles && counted(o.different_titles, a.counts), o.minutes && dur(o.minutes)].filter(Boolean).join(', '))].filter(Boolean).join(' · ')}</p>
+    return `<div class="shelf" data-s="${color(a.color)}"><b class="num"><span class="dot"></span>${counted(a.different_titles, a.counts)}</b><p>${[a.minutes && dur(a.minutes), before(o && [o.different_titles && counted(o.different_titles, a.counts), o.minutes && dur(o.minutes)].filter(Boolean).join(', '))].filter(Boolean).join(' · ')}</p>
       <ul>${a.titles.slice(0, shown).map((t) => `<li><span>${link_('subject', t.id, t.name)}</span><span class="soft num">${t.minutes ? dur(t.minutes) : m('untimed')}</span></li>`).join('')}${rest > 0 ? `<li>${link_('activity', a.activity_id, m('others', { n: rest }))}</li>` : ''}</ul></div>`; };
   const practice = (a) => `<div class="over" data-s="${color(a.color)}"><span class="name"><span class="dot"></span>${link_('activity', a.activity_id, a.name)}</span>
       <span><span class="big num">${sessionsTimeFirst(a)}</span>${oldActivity(a)?.minutes ? ' · ' + before(dur(oldActivity(a).minutes)) : ''}${a.titles.length > 1 ? `<br><span class="soft small">${a.titles.slice(0, 4).map((t) => `${esc(t.name)} ${t.minutes ? dur(t.minutes) : ''}`.trim()).join(', ')}</span>` : ''}</span>
       <span>${a.minutes ? months(a.minutes_by_month, dur) : ''}</span></div>`;
 
   return `${head}${old ? `<p class="soft small">${m(s.current ? 'comparedStage' : 'compared', { y })}</p>` : ''}
-    ${eaten.length ? `<section><h2>${m('meals')}</h2><div class="facts" data-s="--c:var(--meal)">${eaten.join('')}</div>
+    ${eaten.length ? `<section><h2>${m('meals')}</h2><div class="facts">${eaten.join('')}</div>
       <p class="soft small keys">${[names(true) && m('wholeHint', { v: esc(names(true)), n: x.days_with_two_meals_or_more }), names(false) && m('someHint', { v: esc(names(false)) })].filter(Boolean).join(' ')}</p></section>` : ''}
     ${titled.length ? `<section><h2>${esc(cap(titled.map((a) => a.counts).join(', ')))}</h2><div class="shelves">${titled.map(shelf).join('')}</div></section>` : ''}
     ${others.length ? `<section><h2>${m('activities')}</h2>${others.map(practice).join('')}</section>` : ''}`;
 }
+
+const swatches = (where, x) => `<div class="swatches">${Array.from({ length: 8 }, (_, i) => `<button data-act="color" data-k="${where}" data-id="${x.id}" data-n="${i}" data-s="${color(i)}" aria-pressed="${x.color === i}" aria-label="${m('color', { n: i + 1 })}"></button>`).join('')}</div>`;
 
 function settings() {
   const command = ui.token && `claude mcp add --transport http --scope user journal ${state.mcp_url} \\\n  --header "Authorization: Bearer ${ui.token}"`;
@@ -386,13 +389,14 @@ function settings() {
     <section><h2>${m('activities')}</h2>${state.activities.map((a) => `<details data-key="activity${a.id}" ${ui.open.has('activity' + a.id) ? 'open' : ''}><summary data-s="${color(a.color)}"><span class="dot"></span>${esc(a.name)}${a.archived ? `&nbsp;<span class="soft small">(${m('archived')})</span>` : ''}</summary><div class="body">
         <input aria-label="${m('activities')}" maxlength="80" value="${esc(a.name)}" data-save="activity" data-id="${a.id}">
         <label>${m('counts')}<input maxlength="80" value="${esc(a.counts)}" data-save="counts" data-id="${a.id}"></label>
-        <div class="swatches">${Array.from({ length: 8 }, (_, i) => `<button data-act="color" data-id="${a.id}" data-n="${i}" data-s="${color(i)}" aria-pressed="${a.color === i}" aria-label="${m('color', { n: i + 1 })}"></button>`).join('')}</div>
+        ${swatches('activities', a)}
         ${a.subjects.length ? `<div><p>${m('subjects')}</p><p class="soft small">${m('subjectsHint')}</p>${a.subjects.map((x) => `<div class="subject"><input aria-label="${esc(x.name)}" maxlength="80" value="${esc(x.name)}" data-save="subject" data-id="${x.id}"><span class="soft small">${m('sessions', { n: x.sessions })}</span></div>`).join('')}</div>` : ''}
         <div class="row"><button class="plain" data-act="archive" data-id="${a.id}" data-k="${a.archived ? '' : '1'}">${m(a.archived ? 'unarchive' : 'archive')}</button>${a.entries ? '' : `<button class="plain danger" data-act="drop" data-id="${a.id}">${m('delete')}</button>`}</div></div></details>`).join('')}
       <form class="add" data-form="activity"><input name="name" maxlength="80" required placeholder="${m('newActivity')}" aria-label="${m('newActivity')}"><button class="plain">${m('add')}</button></form></section>
-    <section><h2>${m('tags')}</h2><p class="soft small hint">${m('tagsHint')}</p>${state.tags.map((t) => `<details data-key="tag${t.id}" ${ui.open.has('tag' + t.id) ? 'open' : ''}><summary>${esc(t.name)}&nbsp;<span class="soft small">${m('mealCount', { n: t.meals })}</span></summary><div class="body"><input aria-label="${esc(t.name)}" maxlength="80" value="${esc(t.name)}" data-save="tag" data-id="${t.id}">
+    <section><h2>${m('tags')}</h2><p class="soft small hint">${m('tagsHint')}</p>${state.tags.map((t) => `<details data-key="tag${t.id}" ${ui.open.has('tag' + t.id) ? 'open' : ''}><summary data-s="${color(t.color)}"><span class="dot"></span>${esc(t.name)}&nbsp;<span class="soft small">${m('mealCount', { n: t.meals })}</span></summary><div class="body"><input aria-label="${esc(t.name)}" maxlength="80" value="${esc(t.name)}" data-save="tag" data-id="${t.id}">
         <textarea rows="2" maxlength="1000" placeholder="${m('meaning')}" aria-label="${esc(t.name)}, ${m('meaning')}" data-save="meaning" data-id="${t.id}">${esc(t.meaning)}</textarea>
         <label>${m('tagCounts')}<select data-save="whole_days" data-id="${t.id}"><option value="1" ${t.whole_days ? 'selected' : ''}>${m('tagWhole')}</option><option value="" ${t.whole_days ? '' : 'selected'}>${m('tagSome')}</option></select></label>
+        ${swatches('tags', t)}
         <div class="row"><button class="plain danger" data-act="dropTag" data-id="${t.id}" data-n="${t.meals}">${m('delete')}</button></div></div></details>`).join('')}
       <form class="add" data-form="tag"><input name="name" maxlength="80" required placeholder="${m('newTag')}" aria-label="${m('newTag')}"><button class="plain">${m('add')}</button></form></section>
     <section><h2>${m('agent')}</h2><p class="soft">${m('agentHint')}</p>
@@ -434,7 +438,7 @@ const ACTIONS = {
   period(d) { showPeriod(); go({ p: d.k }); },
   async pick(d) { showDay(d.d); closeForm(); await load(); },
   async month(d) { ui.month = d.d; ui.picked = null; closeForm(); await load(); },
-  async color(d) { await api('PATCH', '/api/activities/' + d.id, { color: +d.n }); await load(); },
+  async color(d) { await api('PATCH', `/api/${d.k}/${d.id}`, { color: +d.n }); await load(); },
   async archive(d) { await api('PATCH', '/api/activities/' + d.id, { archived: !!d.k }); await load(); },
   async drop(d) { await api('DELETE', '/api/activities/' + d.id); await load(); },
   async dropTag(d) { if (+d.n && !confirm(m('dropTag', { n: +d.n }))) return; await api('DELETE', '/api/tags/' + d.id); await load(); },

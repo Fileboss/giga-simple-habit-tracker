@@ -24,6 +24,7 @@ type Review struct {
 	HeaviestDay     *DayCalories `json:"heaviest_day"`
 	LightestDay     *DayCalories `json:"lightest_day"`
 	WeekdayCalories [7]*int      `json:"average_calories_by_weekday"` // from Monday
+	MonthCalories   [12]*int     `json:"average_calories_by_month"`
 	Slots           []ReviewSlot `json:"slots"`
 	FullMealDays    int          `json:"days_with_two_meals_or_more"`
 	Tags            []ReviewTag  `json:"tags"`
@@ -255,6 +256,7 @@ func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
 	}
 	var calories mean
 	var weekdays [7]mean
+	var months [12]mean
 	for day, d := range days {
 		if d.Meals >= 2 && day < today {
 			r.FullMealDays++
@@ -270,6 +272,7 @@ func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
 		}
 		calories.add(d.Calories)
 		weekdays[weekdayOf(day)].add(d.Calories)
+		months[monthOf(day)].add(d.Calories)
 		if h := r.HeaviestDay; h == nil || d.Calories > h.Calories || d.Calories == h.Calories && day < h.Day {
 			r.HeaviestDay = &DayCalories{day, d.Calories}
 		}
@@ -280,6 +283,9 @@ func (r *Review) reviewMeals(es []Entry, ts []Tag, today Day) {
 	r.AverageCalories, r.CountedDays = calories.value(), calories.n
 	for i, w := range weekdays {
 		r.WeekdayCalories[i] = w.value()
+	}
+	for i, m := range months {
+		r.MonthCalories[i] = m.value()
 	}
 	for _, s := range slots {
 		if slotMeals[s] == 0 {
