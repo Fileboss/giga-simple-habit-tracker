@@ -1,0 +1,29 @@
+{{define "links"}}<link rel="stylesheet" href="/static/app.css">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1d1b" media="(prefers-color-scheme: dark)">{{end}}<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{if .Setup}}{{t "setup.title"}}{{else}}{{t "login.title"}}{{end}} · {{t "app.name"}}</title>
+{{template "links"}}
+</head>
+<body class="login">
+<main>
+  <h1>{{if .Setup}}{{t "setup.title"}}{{else}}{{t "app.name"}}{{end}}</h1>
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <form method="post" action="{{.Action}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="text" name="username" value="journal" autocomplete="username" hidden>
+    <label>{{t "login.password"}}
+      <input name="password" type="password" required maxlength="1024" autofocus {{if .Setup}}minlength="{{.MinPasswordSize}}" autocomplete="new-password" aria-describedby="hint"{{else}}autocomplete="current-password"{{end}}>
+    </label>
+    {{if .Setup}}<p id="hint" class="soft small">{{tf "setup.hint" .MinPasswordSize}}</p>{{end}}
+    <button class="main">{{if .Setup}}{{t "setup.submit"}}{{else}}{{t "login.submit"}}{{end}}</button>
+  </form>
+</main>
+</body>
+</html>

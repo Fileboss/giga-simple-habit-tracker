@@ -57,9 +57,9 @@ _Avoid_: Details, macros
 ## Statistics
 
 **Usual pace**:
-The Owner's own average over the four previous weeks, which the current week is compared to. It is a point of reference, not a target.
+The Owner's own average over the previous periods (four weeks, three months or one year), taken at the same stage: on a Thursday, from Monday to Thursday. It is a point of reference, not a target.
 _Avoid_: Goal, objective, target, streak
 
 **Counted day**:
-A Day with at least two Meals carrying Estimated calories. Only Counted days enter the calorie average.
+A Day that is over and has at least two Meals carrying Estimated calories. Only Counted days enter the calorie average.
 _Avoid_: Complete day, valid day

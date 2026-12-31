@@ -1,0 +1,183 @@
+package main
+
+import (
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"sort"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// The database stops at 50 MiB (pages of 4 KiB): writes are then refused, reads go on, and the
+// disk of a host shared with other services cannot be filled. Ten years of entries take about 5.
+var dbMaxPages = 50 << 20 / 4096
+
+func isStorageFull(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == sqlite3.SQLITE_FULL
+}
+
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func openDB(path string) (*sql.DB, error) {
+	q := url.Values{}
+	for _, p := range []string{"journal_mode(WAL)", "foreign_keys(1)", "busy_timeout(10000)",
+		"synchronous(NORMAL)", "temp_store(MEMORY)", "cache_size(-2000)", fmt.Sprintf("max_page_count(%d)", dbMaxPages)} {
+		q.Add("_pragma", p)
+	}
+	q.Set("_txlock", "immediate")
+	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	// One person: a single connection is enough, serialises writes and keeps memory low.
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// migrate applies the numbered migrations built into the binary, tracked by PRAGMA user_version.
+func migrate(db *sql.DB) error {
+	names, err := fs.Glob(migrationsFS, "migrations/*.sql")
+	if err != nil {
+		return err
+	}
+	sort.Strings(names)
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > len(names) {
+		return fmt.Errorf(T("err.newerDB"), version, len(names))
+	}
+	for i := version; i < len(names); i++ {
+		body, err := migrationsFS.ReadFile(names[i])
+		if err != nil {
+			return err
+		}
+		err = withTx(db, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(string(body)); err != nil {
+				return err
+			}
+			if i == 0 {
+				for _, key := range []string{"activity.sport", "activity.music", "activity.reading"} {
+					if _, err := createActivity(tx, T(key)); err != nil {
+						return err
+					}
+				}
+			}
+			_, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1))
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("migration %s: %w", names[i], err)
+		}
+	}
+	return nil
+}
+
+// openBackupSource opens an existing database read-only, without migrating it: a backup made with
+// a newer image must not migrate the database under the running server.
+func openBackupSource(path string) (*sql.DB, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf(T("cli.backupNoDB"), path)
+	}
+	return sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(10000)")
+}
+
+func withTx(db *sql.DB, fn func(tx *sql.Tx) error) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // no effect after Commit
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func each(q querier, fn func(*sql.Rows) error, query string, args ...any) error {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := fn(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// collect never returns a nil slice, which JSON would turn into null.
+func collect[R any](q querier, scan func(*sql.Rows) (R, error), query string, args ...any) ([]R, error) {
+	out := []R{}
+	err := each(q, func(r *sql.Rows) error {
+		v, err := scan(r)
+		out = append(out, v)
+		return err
+	}, query, args...)
+	return out, err
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNotFound
+	}
+	return err
+}
+
+// changed turns "no row matched" into errNotFound.
+func changed(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return errNotFound
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+
+func setting(q querier, key string) (string, error) {
+	var v string
+	err := q.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+func setSetting(q querier, key, value string) error {
+	_, err := q.Exec(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+func deleteSettings(q querier, keys ...string) error {
+	for _, k := range keys {
+		if _, err := q.Exec(`DELETE FROM settings WHERE key = ?`, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}

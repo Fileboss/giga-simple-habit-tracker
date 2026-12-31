@@ -1,0 +1,160 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestFirstActivities(t *testing.T) {
+	h := newHarness(t)
+	as, err := activities(h.db)
+	if err != nil || len(as) != 3 || as[0].Name != "Sport" || as[2].Name != "Reading" || as[2].Color != 2 {
+		t.Fatalf("%+v %v", as, err)
+	}
+}
+
+func TestSubjectsIgnoreCaseAndAccents(t *testing.T) {
+	h := newHarness(t)
+	h.session("2026-12-30", 1, "Vélo", 60)
+	for _, same := range []string{"velo", " VÉLO ", "Ve\u0301lo"} {
+		if e := h.session("2026-12-30", 1, same, 60); e.Subject != "Vélo" {
+			t.Errorf("%q became %q", same, e.Subject)
+		}
+	}
+	h.session("2026-12-30", 2, "Vélo", 5) // another activity, another subject
+	as, _ := activities(h.db)
+	if len(as[0].Subjects) != 1 || as[0].Subjects[0].Sessions != 4 || len(as[1].Subjects) != 1 {
+		t.Errorf("%+v", as)
+	}
+}
+
+func TestRenamingASubjectMerges(t *testing.T) {
+	h := newHarness(t)
+	h.session("2026-12-29", 1, "Running", 30)
+	e := h.session("2026-12-30", 1, "Footing", 40)
+	trashed := h.session("2026-12-30", 1, "Footing", 50)
+	h.tx(func(tx *sql.Tx) error { _, err := deleteEntry(tx, trashed.ID); return err })
+	as, _ := activities(h.db)
+	var id int64
+	for _, s := range as[0].Subjects {
+		if s.Name == "Footing" {
+			id = s.ID
+		}
+	}
+	h.tx(func(tx *sql.Tx) error { return renameSubject(tx, id, "Jogging") })
+	if e, _ := entryByID(h.db, e.ID); e.Subject != "Jogging" {
+		t.Errorf("renamed: %+v", e)
+	}
+	h.tx(func(tx *sql.Tx) error { return renameSubject(tx, id, "running") })
+	for _, id := range []int64{e.ID, trashed.ID} {
+		if e, _ := entryByID(h.db, id); e.Subject != "Running" {
+			t.Errorf("merged: %+v", e)
+		}
+	}
+}
+
+func TestEntriesRefused(t *testing.T) {
+	h := newHarness(t)
+	session := EntryInput{Kind: kindSession, Day: today(), ActivityID: 1}
+	meal := EntryInput{Kind: kindMeal, Day: today(), Slot: "lunch", Menu: "pasta"}
+	for name, c := range map[string]struct {
+		in   EntryInput
+		edit func(*EntryInput)
+	}{
+		"future":          {session, func(e *EntryInput) { e.Day++ }},
+		"bad time":        {session, func(e *EntryInput) { e.Time = "25:00" }},
+		"no duration":     {session, func(e *EntryInput) { e.Minutes = ptr(0) }},
+		"two days long":   {session, func(e *EntryInput) { e.Minutes = ptr(2880) }},
+		"no activity":     {session, func(e *EntryInput) { e.ActivityID = 99 }},
+		"long subject":    {session, func(e *EntryInput) { e.Subject = strings.Repeat("a", 81) }},
+		"unknown slot":    {meal, func(e *EntryInput) { e.Slot = "brunch" }},
+		"no menu":         {meal, func(e *EntryInput) { e.Menu = "  " }},
+		"minus calories":  {meal, func(e *EntryInput) { e.Calories = ptr(-1) }},
+		"neither of them": {meal, func(e *EntryInput) { e.Kind = "" }},
+	} {
+		c.edit(&c.in)
+		err := withTx(h.db, func(tx *sql.Tx) error { _, _, err := saveEntry(tx, 0, c.in, "web"); return err })
+		if inv := (invalidError{}); !errors.As(err, &inv) && !errors.Is(err, errNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Refused writes leave nothing behind, not even a subject.
+	as, _ := activities(h.db)
+	if len(as[0].Subjects) != 0 {
+		t.Errorf("%+v", as[0].Subjects)
+	}
+}
+
+func TestASessionCanBecomeAMeal(t *testing.T) {
+	h := newHarness(t)
+	e := h.session("2026-12-30", 1, "Running", 30)
+	in := e.input()
+	in.Kind, in.Slot, in.Menu, in.Calories = kindMeal, "dinner", "soup", ptr(300)
+	h.tx(func(tx *sql.Tx) (err error) { e, _, err = saveEntry(tx, e.ID, in, "web"); return err })
+	if e.Kind != kindMeal || e.Activity != "" || e.Subject != "" || e.Minutes != nil || *e.Calories != 300 {
+		t.Errorf("%+v", e)
+	}
+}
+
+func TestArchivedActivity(t *testing.T) {
+	h := newHarness(t)
+	e := h.session("2026-12-30", 1, "Running", 30)
+	h.tx(func(tx *sql.Tx) error { return updateActivity(tx, 1, activityPatch{Archived: ptr(true)}) })
+	if err := withTx(h.db, func(tx *sql.Tx) error { _, _, err := saveEntry(tx, 0, e.input(), "web"); return err }); err == nil {
+		t.Error("new session accepted")
+	}
+	h.tx(func(tx *sql.Tx) error { _, _, err := saveEntry(tx, e.ID, e.input(), "web"); return err }) // its past stays editable
+	if err := withTx(h.db, func(tx *sql.Tx) error { return deleteActivity(tx, 1) }); err == nil {
+		t.Error("activity with entries deleted")
+	}
+	h.tx(func(tx *sql.Tx) error { return deleteActivity(tx, 2) })
+}
+
+func TestTrash(t *testing.T) {
+	h := newHarness(t)
+	e := h.session("2026-12-30", 1, "Running", 30)
+	h.tx(func(tx *sql.Tx) error { _, err := deleteEntry(tx, e.ID); return err })
+	if err := withTx(h.db, func(tx *sql.Tx) error { _, _, err := saveEntry(tx, e.ID, e.input(), "web"); return err }); !errors.Is(err, errNotFound) {
+		t.Errorf("a deleted entry was edited: %v", err)
+	}
+	h.tx(func(tx *sql.Tx) error { _, err := restoreEntry(tx, e.ID); return err })
+	h.tx(func(tx *sql.Tx) error { _, err := deleteEntry(tx, e.ID); return err })
+	start := now()
+	now = func() time.Time { return start.AddDate(0, 0, 29) }
+	h.tx(emptyTrash)
+	if _, err := entryByID(h.db, e.ID); err != nil {
+		t.Errorf("gone after 29 days: %v", err)
+	}
+	now = func() time.Time { return start.AddDate(0, 0, 31) }
+	h.tx(emptyTrash)
+	if _, err := entryByID(h.db, e.ID); !errors.Is(err, errNotFound) {
+		t.Errorf("still there after 31 days: %v", err)
+	}
+	if as, _ := activities(h.db); len(as[0].Subjects) != 0 {
+		t.Errorf("unused subject kept: %+v", as[0].Subjects)
+	}
+}
+
+func TestOrderWithinADay(t *testing.T) {
+	h := newHarness(t)
+	var want []string
+	for _, e := range []struct{ slot, time, menu string }{{"breakfast", "08:00", "a"}, {"lunch", "", "b"}, {"dinner", "20:00", "c"}, {"snack", "10:00", "d"}, {"snack", "01:00", "e"}} {
+		want = append(want, e.menu)
+		h.save(EntryInput{Kind: kindMeal, Day: d("2026-12-30"), Slot: e.slot, Time: e.time, Menu: e.menu})
+	}
+	h.session("2026-12-30", 1, "", 10)
+	es, err := entries(h.db, entryFilter{From: d("2026-12-30"), To: d("2026-12-30")})
+	if err != nil || es[0].Kind != kindSession {
+		t.Fatal(es, err)
+	}
+	var got []string
+	for _, e := range es[1:] {
+		got = append(got, e.Menu)
+	}
+	if strings.Join(got, "") != strings.Join(want, "") {
+		t.Errorf("%v, want %v", got, want)
+	}
+}

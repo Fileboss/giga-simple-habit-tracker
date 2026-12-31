@@ -1,0 +1,490 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// The journal: activities, subjects and entries. The web app and the MCP tools both write through
+// these functions, so that a rule is written once.
+
+var errNotFound = errors.New("not found")
+
+// invalidError is a refusal the owner or the agent can act on. It is shown as is.
+type invalidError struct {
+	key  string
+	args []any
+}
+
+func (e invalidError) Error() string { return tf(e.key, e.args...) }
+
+func invalid(key string, args ...any) error { return invalidError{key, args} }
+
+const (
+	maxName      = 80
+	maxText      = 1000
+	maxBreakdown = 2000
+	maxMinutes   = 24 * 60
+	maxCalories  = 20000
+	colorCount   = 8 // colors of app.css (--a0 to --a7)
+	trashDays    = 30
+)
+
+// matchKey makes "Vélo", "velo" and " VÉLO " the same name.
+func matchKey(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, norm.NFD.String(s))
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// cleanName is for one-line names: no control character, single spaces.
+func cleanName(s string) (string, error) {
+	s = strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
+	if utf8.RuneCountInString(s) > maxName {
+		return "", invalid("err.tooLong", maxName)
+	}
+	return norm.NFC.String(s), nil
+}
+
+func cleanText(s string, limit int) (string, error) {
+	s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+	if utf8.RuneCountInString(s) > limit {
+		return "", invalid("err.tooLong", limit)
+	}
+	return s, nil
+}
+
+// ---------------------------------------------------------------------------
+// Activities
+
+type Activity struct {
+	ID       int64     `json:"id"`
+	Name     string    `json:"name"`
+	Color    int       `json:"color"`
+	Archived bool      `json:"archived"`
+	Entries  int       `json:"entries"` // trashed ones included: an activity still used cannot be deleted
+	Subjects []Subject `json:"subjects"`
+}
+
+type Subject struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Sessions int    `json:"sessions"`
+}
+
+// activities returns every activity in creation order, subjects from most to least used.
+func activities(q querier) ([]Activity, error) {
+	out, err := collect(q, func(r *sql.Rows) (Activity, error) {
+		a := Activity{Subjects: []Subject{}}
+		err := r.Scan(&a.ID, &a.Name, &a.Color, &a.Archived, &a.Entries)
+		return a, err
+	}, `SELECT id, name, color, archived, (SELECT COUNT(*) FROM entries e WHERE e.activity_id = a.id) FROM activities a ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	err = each(q, func(r *sql.Rows) error {
+		var activity int64
+		var s Subject
+		if err := r.Scan(&activity, &s.ID, &s.Name, &s.Sessions); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(out, func(a Activity) bool { return a.ID == activity })
+		out[i].Subjects = append(out[i].Subjects, s)
+		return nil
+	}, `SELECT s.activity_id, s.id, s.name, COUNT(e.id) AS n FROM subjects s
+		LEFT JOIN entries e ON e.subject_id = s.id AND e.deleted_at IS NULL GROUP BY s.id ORDER BY n DESC, s.name`)
+	return out, err
+}
+
+func findActivity(q querier, id int64) (Activity, error) {
+	all, err := activities(q)
+	if err != nil {
+		return Activity{}, err
+	}
+	for _, a := range all {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return Activity{}, errNotFound
+}
+
+// activityByName is for the agent. The error lists what exists, so that it can correct itself.
+func activityByName(q querier, name string) (Activity, error) {
+	all, err := activities(q)
+	if err != nil {
+		return Activity{}, err
+	}
+	var names []string
+	for _, a := range all {
+		if matchKey(a.Name) == matchKey(name) {
+			return a, nil
+		}
+		if !a.Archived {
+			names = append(names, a.Name)
+		}
+	}
+	return Activity{}, invalid("err.unknownActivity", name, strings.Join(names, ", "))
+}
+
+func createActivity(tx *sql.Tx, name string) (Activity, error) {
+	name, err := cleanName(name)
+	if err != nil {
+		return Activity{}, err
+	}
+	if name == "" {
+		return Activity{}, invalid("err.nameRequired")
+	}
+	all, err := activities(tx)
+	if err != nil {
+		return Activity{}, err
+	}
+	used := make([]int, colorCount)
+	for _, a := range all {
+		if matchKey(a.Name) == matchKey(name) {
+			return Activity{}, invalid("err.activityExists", a.Name)
+		}
+		used[a.Color%colorCount]++
+	}
+	color := slices.Index(used, slices.Min(used)) // the least used, in palette order
+	res, err := tx.Exec(`INSERT INTO activities (name, match_key, color) VALUES (?, ?, ?)`, name, matchKey(name), color)
+	if err != nil {
+		return Activity{}, err
+	}
+	id, err := res.LastInsertId()
+	return Activity{ID: id, Name: name, Color: color, Subjects: []Subject{}}, err
+}
+
+type activityPatch struct {
+	Name     *string `json:"name"`
+	Color    *int    `json:"color"`
+	Archived *bool   `json:"archived"`
+}
+
+func updateActivity(tx *sql.Tx, id int64, p activityPatch) error {
+	a, err := findActivity(tx, id)
+	if err != nil {
+		return err
+	}
+	if p.Name != nil {
+		if a.Name, err = cleanName(*p.Name); err != nil {
+			return err
+		}
+		if a.Name == "" {
+			return invalid("err.nameRequired")
+		}
+		var other string
+		err := tx.QueryRow(`SELECT name FROM activities WHERE match_key = ? AND id <> ?`, matchKey(a.Name), id).Scan(&other)
+		if err == nil {
+			return invalid("err.activityExists", other)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	if p.Color != nil {
+		if *p.Color < 0 || *p.Color >= colorCount {
+			return invalid("err.badRequest")
+		}
+		a.Color = *p.Color
+	}
+	if p.Archived != nil {
+		a.Archived = *p.Archived
+	}
+	_, err = tx.Exec(`UPDATE activities SET name = ?, match_key = ?, color = ?, archived = ? WHERE id = ?`, a.Name, matchKey(a.Name), a.Color, a.Archived, id)
+	return err
+}
+
+func deleteActivity(tx *sql.Tx, id int64) error {
+	a, err := findActivity(tx, id)
+	if err != nil {
+		return err
+	}
+	if a.Entries > 0 {
+		return invalid("err.activityUsed")
+	}
+	_, err = tx.Exec(`DELETE FROM activities WHERE id = ?`, id)
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// Subjects
+
+// subjectID finds the subject of that name, or creates it. An empty name means no subject.
+func subjectID(tx *sql.Tx, activity int64, name string) (id *int64, created bool, err error) {
+	if name, err = cleanName(name); err != nil || name == "" {
+		return nil, false, err
+	}
+	var n int64
+	err = tx.QueryRow(`SELECT id FROM subjects WHERE activity_id = ? AND match_key = ?`, activity, matchKey(name)).Scan(&n)
+	if err == nil || !errors.Is(err, sql.ErrNoRows) {
+		return &n, false, err
+	}
+	res, err := tx.Exec(`INSERT INTO subjects (activity_id, name, match_key) VALUES (?, ?, ?)`, activity, name, matchKey(name))
+	if err != nil {
+		return nil, false, err
+	}
+	n, err = res.LastInsertId()
+	return &n, true, err
+}
+
+// renameSubject merges into the existing subject when the new name is already taken: it is how
+// "running" and "footing" become one. Trashed entries follow.
+func renameSubject(tx *sql.Tx, id int64, name string) error {
+	name, err := cleanName(name)
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return invalid("err.nameRequired")
+	}
+	var activity int64
+	if err := tx.QueryRow(`SELECT activity_id FROM subjects WHERE id = ?`, id).Scan(&activity); err != nil {
+		return notFound(err)
+	}
+	var other int64
+	err = tx.QueryRow(`SELECT id FROM subjects WHERE activity_id = ? AND match_key = ? AND id <> ?`, activity, matchKey(name), id).Scan(&other)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		_, err = tx.Exec(`UPDATE subjects SET name = ?, match_key = ? WHERE id = ?`, name, matchKey(name), id)
+		return err
+	case err != nil:
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE entries SET subject_id = ? WHERE subject_id = ?`, other, id); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`DELETE FROM subjects WHERE id = ?`, id)
+	return err
+}
+
+type SubjectStats struct {
+	Name     string `json:"name"` // empty for sessions without a subject
+	Sessions int    `json:"sessions"`
+	Minutes  int    `json:"minutes"`
+}
+
+func subjectStats(q querier, activity int64, from, to Day) ([]SubjectStats, error) {
+	return collect(q, func(r *sql.Rows) (s SubjectStats, err error) {
+		err = r.Scan(&s.Name, &s.Sessions, &s.Minutes)
+		return s, err
+	}, `SELECT COALESCE(s.name, ''), COUNT(*), COALESCE(SUM(e.minutes), 0) AS m FROM entries e LEFT JOIN subjects s ON s.id = e.subject_id
+		WHERE e.activity_id = ? AND e.day BETWEEN ? AND ? AND e.deleted_at IS NULL GROUP BY e.subject_id ORDER BY m DESC, COUNT(*) DESC`, activity, from, to)
+}
+
+// ---------------------------------------------------------------------------
+// Entries
+
+const (
+	kindSession = "session"
+	kindMeal    = "meal"
+)
+
+var slots = []string{"breakfast", "lunch", "dinner", "snack"}
+
+var timeFormat = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+type EntryInput struct {
+	Kind string `json:"kind"`
+	Day  Day    `json:"day"`
+	Time string `json:"time"`
+	Note string `json:"note"`
+
+	ActivityID int64  `json:"activity_id"`
+	Subject    string `json:"subject"`
+	Minutes    *int   `json:"minutes"`
+
+	Slot      string `json:"slot"`
+	Menu      string `json:"menu"`
+	Calories  *int   `json:"calories"`
+	Breakdown string `json:"breakdown"`
+}
+
+type Entry struct {
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+	Day  Day    `json:"day"`
+	Time string `json:"time,omitempty"`
+	Note string `json:"note,omitempty"`
+
+	ActivityID int64  `json:"activity_id,omitempty"`
+	Activity   string `json:"activity,omitempty"`
+	Subject    string `json:"subject,omitempty"`
+	Minutes    *int   `json:"minutes,omitempty"`
+
+	Slot      string `json:"slot,omitempty"`
+	Menu      string `json:"menu,omitempty"`
+	Calories  *int   `json:"estimated_calories,omitempty"`
+	Breakdown string `json:"breakdown,omitempty"`
+
+	Source    string `json:"source"`
+	DeletedAt *int64 `json:"deleted_at,omitempty"`
+}
+
+func (e Entry) input() EntryInput {
+	return EntryInput{Kind: e.Kind, Day: e.Day, Time: e.Time, Note: e.Note, ActivityID: e.ActivityID, Subject: e.Subject, Minutes: e.Minutes,
+		Slot: e.Slot, Menu: e.Menu, Calories: e.Calories, Breakdown: e.Breakdown}
+}
+
+// saveEntry creates the entry (id 0) or replaces it. newSubject says a subject was created.
+func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, newSubject bool, err error) {
+	var old Entry
+	if id != 0 {
+		if old, err = entryByID(tx, id); err != nil {
+			return Entry{}, false, err
+		}
+		if old.DeletedAt != nil {
+			return Entry{}, false, errNotFound
+		}
+	}
+	if in.Day > today() {
+		return Entry{}, false, invalid("err.future", in.Day.String(), today().String())
+	}
+	if in.Time = strings.TrimSpace(in.Time); in.Time != "" && !timeFormat.MatchString(in.Time) {
+		return Entry{}, false, invalid("err.time", in.Time)
+	}
+	if in.Note, err = cleanText(in.Note, maxText); err != nil {
+		return Entry{}, false, err
+	}
+
+	var activity, subject *int64
+	var slot *string
+	switch in.Kind {
+	case kindSession:
+		a, err := findActivity(tx, in.ActivityID)
+		if err != nil {
+			return Entry{}, false, err
+		}
+		if a.Archived && old.ActivityID != a.ID {
+			return Entry{}, false, invalid("err.archived", a.Name)
+		}
+		if in.Minutes != nil && (*in.Minutes < 1 || *in.Minutes > maxMinutes) {
+			return Entry{}, false, invalid("err.minutes", maxMinutes)
+		}
+		if subject, newSubject, err = subjectID(tx, a.ID, in.Subject); err != nil {
+			return Entry{}, false, err
+		}
+		activity, in.Menu, in.Calories, in.Breakdown = &a.ID, "", nil, ""
+	case kindMeal:
+		if !slices.Contains(slots, in.Slot) {
+			return Entry{}, false, invalid("err.slot", in.Slot)
+		}
+		if in.Menu, err = cleanText(in.Menu, maxText); err != nil {
+			return Entry{}, false, err
+		}
+		if in.Menu == "" {
+			return Entry{}, false, invalid("err.menuRequired")
+		}
+		if in.Calories != nil && (*in.Calories < 0 || *in.Calories > maxCalories) {
+			return Entry{}, false, invalid("err.calories", maxCalories)
+		}
+		if in.Breakdown, err = cleanText(in.Breakdown, maxBreakdown); err != nil {
+			return Entry{}, false, err
+		}
+		slot, in.Minutes = &in.Slot, nil
+	default:
+		return Entry{}, false, invalid("err.badRequest")
+	}
+
+	t := nowMs()
+	if id == 0 {
+		res, err := tx.Exec(`INSERT INTO entries (kind, day, time, note, activity_id, subject_id, minutes, slot, menu, calories, breakdown, source, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, source, t, t)
+		if err != nil {
+			return Entry{}, false, err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return Entry{}, false, err
+		}
+	} else if _, err := tx.Exec(`UPDATE entries SET kind = ?, day = ?, time = ?, note = ?, activity_id = ?, subject_id = ?, minutes = ?, slot = ?, menu = ?,
+		calories = ?, breakdown = ?, updated_at = ? WHERE id = ?`,
+		in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, t, id); err != nil {
+		return Entry{}, false, err
+	}
+	e, err = entryByID(tx, id)
+	return e, newSubject, err
+}
+
+// deleteEntry puts the entry in the trash; it can be restored for 30 days.
+func deleteEntry(tx *sql.Tx, id int64) (Entry, error) {
+	res, err := tx.Exec(`UPDATE entries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, nowMs(), id)
+	if err := changed(res, err); err != nil {
+		return Entry{}, err
+	}
+	return entryByID(tx, id)
+}
+
+func restoreEntry(tx *sql.Tx, id int64) (Entry, error) {
+	res, err := tx.Exec(`UPDATE entries SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL`, id)
+	if err := changed(res, err); err != nil {
+		return Entry{}, err
+	}
+	return entryByID(tx, id)
+}
+
+// emptyTrash removes what was deleted more than 30 days ago, then the subjects nothing uses.
+func emptyTrash(tx *sql.Tx) error {
+	if _, err := tx.Exec(`DELETE FROM entries WHERE deleted_at < ?`, nowMs()-trashDays*24*3600*1000); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM subjects WHERE NOT EXISTS (SELECT 1 FROM entries WHERE subject_id = subjects.id)`)
+	return err
+}
+
+type entryFilter struct {
+	From, To Day
+	Kind     string
+	Activity int64
+	Trash    bool
+	Limit    int
+}
+
+const entryColumns = `SELECT e.id, e.kind, e.day, e.time, e.note, COALESCE(e.activity_id, 0), COALESCE(a.name, ''), COALESCE(s.name, ''), e.minutes,
+	COALESCE(e.slot, ''), e.menu, e.calories, e.breakdown, e.source, e.deleted_at
+	FROM entries e LEFT JOIN activities a ON a.id = e.activity_id LEFT JOIN subjects s ON s.id = e.subject_id `
+
+func scanEntry(r interface{ Scan(...any) error }) (e Entry, err error) {
+	err = r.Scan(&e.ID, &e.Kind, &e.Day, &e.Time, &e.Note, &e.ActivityID, &e.Activity, &e.Subject, &e.Minutes,
+		&e.Slot, &e.Menu, &e.Calories, &e.Breakdown, &e.Source, &e.DeletedAt)
+	return e, err
+}
+
+func entryByID(q querier, id int64) (Entry, error) {
+	e, err := scanEntry(q.QueryRow(entryColumns+`WHERE e.id = ?`, id))
+	return e, notFound(err)
+}
+
+// entries returns the latest day first; within a day, sessions then meals in the order they are
+// eaten. Hours before 4 a.m. come last: they are the end of that day.
+func entries(q querier, f entryFilter) ([]Entry, error) {
+	where, args := `WHERE e.day BETWEEN ? AND ? AND e.deleted_at IS NULL`, []any{f.From, f.To}
+	if f.Trash {
+		where, args = `WHERE e.deleted_at IS NOT NULL`, nil
+	}
+	if f.Kind != "" {
+		where, args = where+` AND e.kind = ?`, append(args, f.Kind)
+	}
+	if f.Activity != 0 {
+		where, args = where+` AND e.activity_id = ?`, append(args, f.Activity)
+	}
+	order := ` ORDER BY e.day DESC, e.kind DESC, CASE e.slot WHEN 'breakfast' THEN 1 WHEN 'lunch' THEN 2 WHEN 'dinner' THEN 3 ELSE 4 END,
+		CASE WHEN e.time = '' THEN 1 WHEN e.time < '04:00' THEN 2 ELSE 0 END, e.time, e.id`
+	if f.Trash {
+		order = ` ORDER BY e.deleted_at DESC`
+	}
+	if f.Limit > 0 {
+		order, args = order+` LIMIT ?`, append(args, f.Limit)
+	}
+	return collect(q, func(r *sql.Rows) (Entry, error) { return scanEntry(r) }, entryColumns+where+order, args...)
+}

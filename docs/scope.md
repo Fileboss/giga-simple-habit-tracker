@@ -8,10 +8,10 @@ reasons behind the structuring choices are in [adr](adr).
 - The Agent is the main way in; the web app is for looking, then for correcting.
 - An Entry is a Session or a Meal ([ADR 3](adr/0003-two-entry-shapes-no-custom-measures.md)). Both
   take an optional time and note.
-- A Session has an Activity, a Subject and an optional duration. Without a duration it counts in the
+- A Session has an Activity, an optional Subject and an optional duration. Without a duration it counts in the
   frequency, not in the time spent.
 - A Meal has a Slot, a Menu, and optional Estimated calories with their Breakdown. No protein,
-  carbohydrate or fat.
+  carbohydrate or fat. The Agent has to give both; they are optional by hand.
 - Sport, music and reading exist from the start. The Owner can add, rename and archive Activities,
   and merge two Subjects.
 - Any past Day is accepted, never a future one.
@@ -19,14 +19,18 @@ reasons behind the structuring choices are in [adr](adr).
 
 ## Statistics
 
-- Per Activity: Sessions and time this week against the Usual pace, days since the last Session.
-- Year calendar, one square per Day.
-- Trend by week or by month, and split by Subject.
-- Meals: Estimated calories per Day, and the 7-day average over Counted days, saying how many there are.
+- By week, month or year, current or past. One view for everything, one per Activity, one for Meals.
+- Per Activity: Sessions and time against the Usual pace, days since the last Session, trend, split by
+  Subject.
+- The Usual pace leaves out the periods the journal does not cover; without any, nothing is compared.
+- Meals: Estimated calories per Day, and the average over Counted days, saying how many there are. The
+  current week shows the last seven Days instead, too short as it is.
+- Year calendar with one square per Day, and month calendar with the detail of a Day.
 
 ## MCP
 
 - The Agent can log, correct, delete and restore an Entry, and read Entries and statistics.
+- When it corrects a Menu, it has to work out the Estimated calories again.
 - It can create an Activity, once the Owner has agreed. It cannot archive, delete or merge.
 - It works out Estimated calories before calling the tool
   ([ADR 1](adr/0001-the-agent-estimates-calories.md)). It never invents a time or a duration.

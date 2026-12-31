@@ -1,0 +1,14 @@
+# To try the app from the sources: mkdir -p data && docker compose up --build, then open the link in
+# the logs. The container runs as user 1000, which must be able to write in ./data.
+# To install it, use the published image (see README.md).
+services:
+  habits:
+    build: .
+    ports:
+      - "127.0.0.1:5260:5260"
+    volumes:
+      - ./data:/data
+    environment:
+      HABITS_ORIGIN: http://localhost:5260
+      HABITS_LANG: ${HABITS_LANG:-en}
+      TZ: ${TZ:-Europe/Paris}
