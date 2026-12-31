@@ -2,7 +2,7 @@
 
 A personal journal of what one person actually did, and the statistics drawn from it.
 
-## Language
+## People
 
 **Owner**:
 The one person whose life an instance records.
@@ -12,14 +12,46 @@ _Avoid_: User, account, member
 The AI assistant that logs and reads on the Owner's behalf.
 _Avoid_: Bot, Claude, AI
 
-**Activity**:
-Something the Owner wants to keep track of, such as sport, music or reading. The Owner defines the list.
-_Avoid_: Habit, category, type
+## Journal
 
 **Entry**:
-One thing the Owner did, at a given moment. It records a fact, never an intention.
+One thing the Owner did on a given day: either a Session or a Meal. It records a fact, never an intention.
 _Avoid_: Log, event, record, check-in
 
+**Session**:
+An Entry for time spent on an Activity, with a duration when it is known.
+_Avoid_: Workout, practice, occurrence
+
+**Activity**:
+Something the Owner devotes Sessions to, such as sport, music or reading. The Owner defines the list. Meals are not an Activity.
+_Avoid_: Habit, category, type
+
+**Subject**:
+What a Session was about within its Activity: running for sport, guitar for music, *Dune* for reading. Reused from one Session to the next.
+_Avoid_: Tag, label, sub-activity, detail
+
+**Meal**:
+An Entry for something eaten: its Slot, its Menu and, when known, its Estimated calories.
+_Avoid_: Food, dish
+
+**Slot**:
+The place of a Meal in the day: breakfast, lunch, dinner or snack.
+_Avoid_: Meal type, time
+
+**Menu**:
+What was eaten in a Meal, in the Owner's words.
+_Avoid_: Ingredients, food list
+
 **Estimated calories**:
-The energy of a meal as worked out by the Agent from its menu. Always an approximation.
+The energy of a Meal as worked out by the Agent from its Menu. Always an approximation.
 _Avoid_: Calories (alone), nutrition facts
+
+**Breakdown**:
+The Agent's working behind the Estimated calories, food by food, kept so that the Owner can check it.
+_Avoid_: Details, macros
+
+## Statistics
+
+**Usual pace**:
+The Owner's own average over the four previous weeks, which the current week is compared to. It is a point of reference, not a target.
+_Avoid_: Goal, objective, target, streak
