@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-31)
 
 - Sleep: bedtime, wake time and quality of each night, with their statistics (`log_night` over MCP).
 - Social life, counted in number of times, and sick days, counted in days: two new activities with their
