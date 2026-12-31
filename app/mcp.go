@@ -22,6 +22,7 @@ const mcpInstructions = `This is the owner's personal journal: the meals they at
 - Log what the owner tells you and nothing else. Never invent a duration, a time or a session; leave the field out when they did not say.
 - Reuse existing subjects ("running") rather than creating near-duplicates ("jogging"). For a book, a film or a game, the subject is its title: look it up with find_subjects, and use the full title when it is new.
 - For a meal, work out the calories yourself, food by food, before calling log_meal. The app does no calculation.
+- Tag each meal with every tag of get_journal that applies, judging by its meaning, the menu and what the owner says. This is the one thing you deduce without being told; do not ask about it. Leave out a tag you have no reason to believe.
 - After logging, look at other_entries_that_day. If the same thing was already there, tell the owner and delete the duplicate you just added.
 - Write menus, subjects and notes in the owner's language.`
 
@@ -32,7 +33,7 @@ func (a *App) mcpHandler() http.Handler {
 	add := &mcp.ToolAnnotations{DestructiveHint: new(bool), OpenWorldHint: new(bool)}
 	change := &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)}
 
-	tool(a, s, "get_journal", "Today's date, the activities with their subjects, and what is already logged today. Call it before anything else.", read, mcpJournal)
+	tool(a, s, "get_journal", "Today's date, the activities with their subjects, the tags for meals with their meaning, and what is already logged today. Call it before anything else.", read, mcpJournal)
 	tool(a, s, "log_session", "Log one session of an activity the owner did. Two different subjects are two sessions.", add, mcpLogSession)
 	tool(a, s, "log_meal", "Log one meal or snack. First estimate the weight and calories of each food in the menu, add them up, then call this with the total and the working. "+
 		"When a portion is not given, assume an ordinary one and say so in the breakdown.", add, mcpLogMeal)
@@ -42,9 +43,11 @@ func (a *App) mcpHandler() http.Handler {
 	tool(a, s, "list_entries", "List entries between two days, latest first.", read, mcpListEntries)
 	tool(a, s, "find_subjects", "Search the titles and subjects already in the journal, with the sessions and minutes spent on each since the start. "+
 		"Use it before logging a book, a film or a game, to reuse its exact title, and to answer questions such as how long the owner has spent on one.", read, mcpFindSubjects)
-	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, and average estimated calories. "+
+	tool(a, s, "get_stats", "Statistics of a week, a month or a year: sessions and time per activity, compared with the owner's usual pace at the same stage of the previous periods, average estimated calories, and number of meals per tag. "+
 		"Name an activity to also get the split by subject and the trend.", read, mcpStats)
 	tool(a, s, "create_activity", "Create a new activity. Only after the owner has explicitly agreed: activities structure all their statistics.", add, mcpCreateActivity)
+
+	tool(a, s, "create_tag", "Create a new tag for meals. Only after the owner has explicitly agreed, with their own meaning of it.", add, mcpCreateTag)
 
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBody,
@@ -101,6 +104,11 @@ type journalActivity struct {
 	Subjects []string `json:"subjects"`
 }
 
+type journalTag struct {
+	Name    string `json:"name"`
+	Meaning string `json:"meaning,omitempty"`
+}
+
 func mcpJournal(tx *sql.Tx, _ struct{}) (any, error) {
 	as, err := activities(tx)
 	if err != nil {
@@ -117,7 +125,15 @@ func mcpJournal(tx *sql.Tx, _ struct{}) (any, error) {
 			list = append(list, journalActivity{a.Name, subjectNames(a)})
 		}
 	}
-	return map[string]any{"today": d, "weekday": d.date().Weekday().String(), "local_time": now().Format("15:04"), "activities": list, "entries_today": es}, nil
+	ts, err := tags(tx)
+	if err != nil {
+		return nil, err
+	}
+	meanings := []journalTag{}
+	for _, t := range ts {
+		meanings = append(meanings, journalTag{t.Name, t.Meaning})
+	}
+	return map[string]any{"today": d, "weekday": d.date().Weekday().String(), "local_time": now().Format("15:04"), "activities": list, "meal_tags": meanings, "entries_today": es}, nil
 }
 
 // subjectNames: the most used ones; a reader may have hundreds of books.
@@ -274,13 +290,14 @@ func mcpLogSession(tx *sql.Tx, in struct {
 }
 
 func mcpLogMeal(tx *sql.Tx, in struct {
-	Slot      string `json:"slot" jsonschema:"breakfast, lunch, dinner or snack"`
-	Menu      string `json:"menu" jsonschema:"what was eaten and drunk, in the owner's words"`
-	Calories  int    `json:"estimated_calories" jsonschema:"total in kcal, the sum of the breakdown"`
-	Breakdown string `json:"breakdown" jsonschema:"the working, food by food, such as: pasta 120 g: 430, pesto 45 g: 230"`
-	Day       string `json:"day,omitempty" jsonschema:"YYYY-MM-DD; today by default, never in the future"`
-	Time      string `json:"time,omitempty" jsonschema:"HH:MM; leave out when unknown"`
-	Note      string `json:"note,omitempty"`
+	Slot      string   `json:"slot" jsonschema:"breakfast, lunch, dinner or snack"`
+	Menu      string   `json:"menu" jsonschema:"what was eaten and drunk, in the owner's words"`
+	Calories  int      `json:"estimated_calories" jsonschema:"total in kcal, the sum of the breakdown"`
+	Breakdown string   `json:"breakdown" jsonschema:"the working, food by food, such as: pasta 120 g: 430, pesto 45 g: 230"`
+	Tags      []string `json:"tags" jsonschema:"every existing tag that applies, by name; an empty list when none does"`
+	Day       string   `json:"day,omitempty" jsonschema:"YYYY-MM-DD; today by default, never in the future"`
+	Time      string   `json:"time,omitempty" jsonschema:"HH:MM; leave out when unknown"`
+	Note      string   `json:"note,omitempty"`
 }) (any, error) {
 	if strings.TrimSpace(in.Breakdown) == "" {
 		return nil, invalid("err.breakdownRequired")
@@ -289,27 +306,28 @@ func mcpLogMeal(tx *sql.Tx, in struct {
 	if err != nil {
 		return nil, err
 	}
-	return mcpSave(tx, 0, EntryInput{Kind: kindMeal, Day: d, Time: in.Time, Note: in.Note, Slot: in.Slot, Menu: in.Menu, Calories: &in.Calories, Breakdown: in.Breakdown})
+	return mcpSave(tx, 0, EntryInput{Kind: kindMeal, Day: d, Time: in.Time, Note: in.Note, Slot: in.Slot, Menu: in.Menu, Calories: &in.Calories, Breakdown: in.Breakdown, Tags: in.Tags})
 }
 
 func mcpUpdateEntry(tx *sql.Tx, in struct {
-	ID        int64   `json:"id"`
-	Day       *string `json:"day,omitempty" jsonschema:"YYYY-MM-DD"`
-	Time      *string `json:"time,omitempty" jsonschema:"HH:MM, or an empty string to clear it"`
-	Note      *string `json:"note,omitempty"`
-	Activity  *string `json:"activity,omitempty" jsonschema:"sessions only"`
-	Subject   *string `json:"subject,omitempty" jsonschema:"sessions only"`
-	Minutes   *int    `json:"minutes,omitempty" jsonschema:"sessions only; 0 clears it"`
-	Slot      *string `json:"slot,omitempty" jsonschema:"meals only"`
-	Menu      *string `json:"menu,omitempty" jsonschema:"meals only"`
-	Calories  *int    `json:"estimated_calories,omitempty" jsonschema:"meals only"`
-	Breakdown *string `json:"breakdown,omitempty" jsonschema:"meals only"`
+	ID        int64     `json:"id"`
+	Day       *string   `json:"day,omitempty" jsonschema:"YYYY-MM-DD"`
+	Time      *string   `json:"time,omitempty" jsonschema:"HH:MM, or an empty string to clear it"`
+	Note      *string   `json:"note,omitempty"`
+	Activity  *string   `json:"activity,omitempty" jsonschema:"sessions only"`
+	Subject   *string   `json:"subject,omitempty" jsonschema:"sessions only"`
+	Minutes   *int      `json:"minutes,omitempty" jsonschema:"sessions only; 0 clears it"`
+	Slot      *string   `json:"slot,omitempty" jsonschema:"meals only"`
+	Menu      *string   `json:"menu,omitempty" jsonschema:"meals only"`
+	Calories  *int      `json:"estimated_calories,omitempty" jsonschema:"meals only"`
+	Breakdown *string   `json:"breakdown,omitempty" jsonschema:"meals only"`
+	Tags      *[]string `json:"tags,omitempty" jsonschema:"meals only; replaces all the tags. Review them when the menu changes."`
 }) (any, error) {
 	e, err := entryByID(tx, in.ID)
 	if err != nil {
 		return nil, err
 	}
-	if e.Kind == kindSession && (in.Slot != nil || in.Menu != nil || in.Calories != nil || in.Breakdown != nil) ||
+	if e.Kind == kindSession && (in.Slot != nil || in.Menu != nil || in.Calories != nil || in.Breakdown != nil || in.Tags != nil) ||
 		e.Kind == kindMeal && (in.Activity != nil || in.Subject != nil || in.Minutes != nil) {
 		return nil, invalid("err.otherKind", e.Kind)
 	}
@@ -342,6 +360,9 @@ func mcpUpdateEntry(tx *sql.Tx, in struct {
 	if in.Calories != nil {
 		n.Calories = in.Calories
 	}
+	if in.Tags != nil {
+		n.Tags = *in.Tags
+	}
 	return mcpSave(tx, e.ID, n)
 }
 
@@ -364,4 +385,12 @@ func mcpCreateActivity(tx *sql.Tx, in struct {
 }) (any, error) {
 	a, err := createActivity(tx, in.Name)
 	return map[string]any{"created": a.Name}, err
+}
+
+func mcpCreateTag(tx *sql.Tx, in struct {
+	Name    string `json:"name"`
+	Meaning string `json:"meaning" jsonschema:"when it applies, precise enough to decide from a menu"`
+}) (any, error) {
+	t, err := createTag(tx, in.Name, in.Meaning)
+	return map[string]any{"created": journalTag{t.Name, t.Meaning}}, err
 }

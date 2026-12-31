@@ -242,6 +242,7 @@ type MealStats struct {
 	Average     *int `json:"average_estimated_calories"`
 	CountedDays int  `json:"counted_days"`
 	Days        int  `json:"days"`
+	Meals       int  `json:"meals"`
 	// Last7: the seven days before today, whatever the period.
 	Last7        *int `json:"average_last_7_days"`
 	Last7Counted int  `json:"counted_last_7_days"`
@@ -250,6 +251,9 @@ type MealStats struct {
 
 func (l *ledger) mealStats(r PeriodRange) MealStats {
 	m := MealStats{Days: int(r.Through - r.From + 1)}
+	for d := max(r.From, l.first); d <= r.Through; d++ {
+		m.Meals += l.meals[d].Meals
+	}
 	m.Average, m.CountedDays = l.calories(r.From, r.To)
 	m.Last7, m.Last7Counted = l.calories(l.today-7, l.today-1)
 	if ss := usualStretches(firstDay(l.meals, l.today), r.Period, r.From, r.To); len(ss) > 0 {

@@ -181,3 +181,75 @@ func TestOrderWithinADay(t *testing.T) {
 		t.Errorf("%v, want %v", got, want)
 	}
 }
+
+func TestTags(t *testing.T) {
+	h := newHarness(t)
+	in := EntryInput{Kind: kindMeal, Day: d("2026-12-30"), Slot: "lunch", Menu: "dahl", Tags: []string{"vegan", "VEGETARIAN", "Vegan"}}
+	e := h.save(in)
+	if len(e.Tags) != 2 || e.Tags[0] != "Vegetarian" || e.Tags[1] != "Vegan" {
+		t.Fatalf("%+v", e.Tags)
+	}
+	h.meal("2026-12-30", "dinner", 500)
+	in.Tags = []string{"Tasty"}
+	err := withTx(h.db, func(tx *sql.Tx) error { _, _, err := saveEntry(tx, 0, in, "agent"); return err })
+	if err == nil || !strings.Contains(err.Error(), "Vegetarian, Vegan, Healthy, Restaurant") {
+		t.Errorf("unknown tag: %v", err)
+	}
+
+	stats := func() map[string]int {
+		l, err := tagStats(h.db, d("2026-12-28"), d("2027-01-03"))
+		if err != nil || len(l) == 0 {
+			t.Fatal(l, err)
+		}
+		out := map[string]int{}
+		for _, s := range l {
+			out[s.Name] = s.Meals
+		}
+		return out
+	}
+	if s := stats(); s["Vegan"] != 1 || s["Healthy"] != 0 || len(s) != 4 {
+		t.Errorf("%v", s)
+	}
+	h.tx(func(tx *sql.Tx) error { return updateTag(tx, 2, tagPatch{Name: ptr("Plant-based")}) })
+	if err := withTx(h.db, func(tx *sql.Tx) error { return updateTag(tx, 2, tagPatch{Name: ptr("healthy")}) }); err == nil {
+		t.Error("two tags with the same name")
+	}
+	if e, _ := entryByID(h.db, e.ID); e.Tags[1] != "Plant-based" {
+		t.Errorf("renamed: %v", e.Tags)
+	}
+	h.tx(func(tx *sql.Tx) error { _, err := deleteEntry(tx, e.ID); return err })
+	if s := stats(); s["Plant-based"] != 0 {
+		t.Errorf("a deleted meal still counts: %v", s)
+	}
+	h.tx(func(tx *sql.Tx) error { _, err := restoreEntry(tx, e.ID); return err })
+	h.tx(func(tx *sql.Tx) error { return deleteTag(tx, 2) })
+	if e, _ := entryByID(h.db, e.ID); len(e.Tags) != 1 || e.Menu != "dahl" {
+		t.Errorf("tag deleted: %+v", e)
+	}
+	// A meal turned into a session loses its tags.
+	in = e.input()
+	in.Kind, in.ActivityID = kindSession, 1
+	h.tx(func(tx *sql.Tx) (err error) { e, _, err = saveEntry(tx, e.ID, in, "web"); return err })
+	if len(e.Tags) != 0 {
+		t.Errorf("session: %v", e.Tags)
+	}
+}
+
+// A database of the first version gets the tags and keeps its entries.
+func TestMigrationFromTheFirstVersion(t *testing.T) {
+	h := newHarness(t)
+	h.meal("2026-12-30", "lunch", 500)
+	for _, q := range []string{`DROP TABLE entry_tags`, `DROP TABLE tags`, `PRAGMA user_version = 1`} {
+		if _, err := h.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrate(h.db); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := tags(h.db)
+	as, _ := activities(h.db)
+	if e, _ := entryByID(h.db, 1); err != nil || len(ts) != 4 || len(as) != 5 || e.Menu != "pasta" {
+		t.Errorf("%v %v %v %v", ts, as, e, err)
+	}
+}

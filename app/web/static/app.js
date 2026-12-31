@@ -214,7 +214,7 @@ function entry(e, trash = false) {
   const s = e.kind === 'session';
   const sub = [trash && dayName(e.day), s ? e.activity : m(e.slot), e.time, e.note, e.breakdown].filter(Boolean).map(esc).join(' · ');
   const body = `<span class="t"><span class="dot"></span>${esc(s ? e.subject || e.activity : e.menu)}</span>
-    <span class="v num">${s ? (e.minutes ? dur(e.minutes) : m('untimed')) : e.estimated_calories == null ? m('notEstimated') : kcal(e.estimated_calories)}</span><span class="sub">${sub}</span>`;
+    <span class="v num">${s ? (e.minutes ? dur(e.minutes) : m('untimed')) : e.estimated_calories == null ? m('notEstimated') : kcal(e.estimated_calories)}</span><span class="sub">${sub}</span>${e.tags?.length ? `<span class="pills">${e.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}`;
   const c = s ? color(ACT(e.activity_id)?.color ?? 0) : '--c:var(--meal)';
   return trash ? `<div class="entry" data-s="${c}">${body}<button class="plain small" data-act="restore" data-id="${e.id}">${m('restore')}</button></div>`
     : `<button class="entry" data-act="edit" data-id="${e.id}" data-s="${c}">${body}</button>`;
@@ -249,7 +249,8 @@ function form(e) {
     : `${field(m('slot'), `<select name="slot">${SLOTS.map((x) => `<option value="${x}" ${e.slot === x ? 'selected' : ''}>${m(x)}</option>`).join('')}</select>`)}
       ${field(m('calories'), `<input name="calories" type="number" inputmode="numeric" min="0" max="20000" value="${e.calories ?? ''}">`)}
       ${field(m('menu'), `<textarea name="menu" rows="2" maxlength="1000" required>${esc(e.menu)}</textarea>`, 'wide')}
-      ${field(m('breakdown'), `<textarea name="breakdown" rows="2" maxlength="2000">${esc(e.breakdown)}</textarea>`, 'wide')}`}
+      ${field(m('breakdown'), `<textarea name="breakdown" rows="2" maxlength="2000">${esc(e.breakdown)}</textarea>`, 'wide')}
+      ${state.tags.length ? `<fieldset class="wide"><legend>${m('tags')}</legend>${state.tags.map((t) => `<label><input type="checkbox" name="tags" value="${esc(t.name)}" ${e.tags?.includes(t.name) ? 'checked' : ''}><span>${esc(t.name)}</span></label>`).join('')}</fieldset>` : ''}`}
     ${field(m('hour'), `<input type="time" name="time" value="${e.time || ''}">`)}
     ${field(m('note'), `<input name="note" maxlength="1000" value="${esc(e.note)}">`)}
     <div class="wide row"><button class="main">${m('save')}</button><button type="button" class="plain" data-act="cancel">${m('cancel')}</button>${e.id ? `<button type="button" class="plain danger push" data-act="delete" data-id="${e.id}">${m('delete')}</button>` : ''}</div></form>`;
@@ -258,6 +259,7 @@ function form(e) {
 function readForm(f) {
   const v = new FormData(f), d = ui.draft, n = (k) => v.get(k) === '' ? null : +v.get(k);
   for (const k of ['day', 'time', 'note', 'subject', 'slot', 'menu', 'breakdown']) if (v.has(k)) d[k] = v.get(k);
+  if (v.has('menu')) d.tags = v.getAll('tags');
   for (const k of ['minutes', 'calories']) if (v.has(k)) d[k] = n(k);
   if (v.get('type') === 'meal') d.kind = 'meal'; else { d.kind = 'session'; d.activity_id = +v.get('type'); }
 }
@@ -340,18 +342,23 @@ function meals(r) {
     <div class="kpis"><div><b class="num">${a.v == null ? '—' : kcalAvg(a.v)}</b>${a.v == null ? m('noAverage') : `${m('perDay')}, ${a.name}`}<br><span class="soft small">${m('countedDays', { n: a.n })}</span></div>
       ${d.stats.usual_average == null ? '' : `<div><b class="num">${kcalAvg(d.stats.usual_average)}</b>${byPeriod('before', d.period)}</div>`}</div>
     <section><h2>${m(d.months ? 'caloriesByMonth' : 'caloriesByDay')}</h2>${chart}</section>
+    ${d.stats.meals && d.tags.some((x) => x.meals) ? `<section><h2>${m('byTag')}</h2><div class="split" data-s="--c:var(--meal)">${d.tags.map((x) => `<span>${esc(x.name)}</span><i data-s="width:${x.meals / d.stats.meals * 100}%" data-tip="${esc(x.name)}\n${m('mealCount', { n: x.meals })} / ${num(d.stats.meals)}"></i><span class="num soft">${Math.round(x.meals / d.stats.meals * 100)} %</span>`).join('')}</div></section>` : ''}
     <section><h2>${year}</h2>${heat(year, '--c:var(--meal)', mealLevel)}</section>${calendar(d, { sessions: () => false })}`;
 }
 
 function settings() {
   const command = ui.token && `claude mcp add --transport http --scope user journal ${state.mcp_url} \\\n  --header "Authorization: Bearer ${ui.token}"`;
   return `<div class="settings"><p class="back"><a href="#/">← ${m('back')}</a></p><h1>${m('settings')}</h1>
-    <section><h2>${m('activities')}</h2>${state.activities.map((a) => `<details data-id="${a.id}" ${ui.open.has(a.id) ? 'open' : ''}><summary data-s="${color(a.color)}"><span class="dot"></span>${esc(a.name)}${a.archived ? `&nbsp;<span class="soft small">(${m('archived')})</span>` : ''}</summary><div class="body">
+    <section><h2>${m('activities')}</h2>${state.activities.map((a) => `<details data-key="activity${a.id}" ${ui.open.has('activity' + a.id) ? 'open' : ''}><summary data-s="${color(a.color)}"><span class="dot"></span>${esc(a.name)}${a.archived ? `&nbsp;<span class="soft small">(${m('archived')})</span>` : ''}</summary><div class="body">
         <input aria-label="${m('activities')}" maxlength="80" value="${esc(a.name)}" data-save="activity" data-id="${a.id}">
         <div class="swatches">${Array.from({ length: 8 }, (_, i) => `<button data-act="color" data-id="${a.id}" data-n="${i}" data-s="${color(i)}" aria-pressed="${a.color === i}" aria-label="${m('color', { n: i + 1 })}"></button>`).join('')}</div>
         ${a.subjects.length ? `<div><p>${m('subjects')}</p><p class="soft small">${m('subjectsHint')}</p>${a.subjects.map((x) => `<div class="subject"><input aria-label="${esc(x.name)}" maxlength="80" value="${esc(x.name)}" data-save="subject" data-id="${x.id}"><span class="soft small">${m('sessions', { n: x.sessions })}</span></div>`).join('')}</div>` : ''}
         <div class="row"><button class="plain" data-act="archive" data-id="${a.id}" data-k="${a.archived ? '' : '1'}">${m(a.archived ? 'unarchive' : 'archive')}</button>${a.entries ? '' : `<button class="plain danger" data-act="drop" data-id="${a.id}">${m('delete')}</button>`}</div></div></details>`).join('')}
       <form class="add" data-form="activity"><input name="name" maxlength="80" required placeholder="${m('newActivity')}" aria-label="${m('newActivity')}"><button class="plain">${m('add')}</button></form></section>
+    <section><h2>${m('tags')}</h2><p class="soft small hint">${m('tagsHint')}</p>${state.tags.map((t) => `<details data-key="tag${t.id}" ${ui.open.has('tag' + t.id) ? 'open' : ''}><summary>${esc(t.name)}&nbsp;<span class="soft small">${m('mealCount', { n: t.meals })}</span></summary><div class="body"><input aria-label="${esc(t.name)}" maxlength="80" value="${esc(t.name)}" data-save="tag" data-id="${t.id}">
+        <textarea rows="2" maxlength="1000" placeholder="${m('meaning')}" aria-label="${esc(t.name)}, ${m('meaning')}" data-save="meaning" data-id="${t.id}">${esc(t.meaning)}</textarea>
+        <div class="row"><button class="plain danger" data-act="dropTag" data-id="${t.id}" data-n="${t.meals}">${m('delete')}</button></div></div></details>`).join('')}
+      <form class="add" data-form="tag"><input name="name" maxlength="80" required placeholder="${m('newTag')}" aria-label="${m('newTag')}"><button class="plain">${m('add')}</button></form></section>
     <section><h2>${m('agent')}</h2><p class="soft">${m('agentHint')}</p>
       ${ui.token ? `<p class="daygroup">${m('tokenOnce')}</p><pre>${esc(command)}</pre>` : `<p class="daygroup">${state.token_created ? m('tokenSince', { d: fmt(state.token_created, { dateStyle: 'long' }) }) : m('tokenNone')}</p>`}
       <div class="row daygroup"><button class="plain" data-act="token">${m(state.token_created ? 'tokenReplace' : 'tokenCreate')}</button>${state.token_created ? `<button class="plain danger" data-act="revoke">${m('tokenRevoke')}</button>` : ''}</div></section>
@@ -394,6 +401,7 @@ const ACTIONS = {
   async color(d) { await api('PATCH', '/api/activities/' + d.id, { color: +d.n }); await load(); },
   async archive(d) { await api('PATCH', '/api/activities/' + d.id, { archived: !!d.k }); await load(); },
   async drop(d) { await api('DELETE', '/api/activities/' + d.id); await load(); },
+  async dropTag(d) { if (+d.n && !confirm(m('dropTag', { n: +d.n }))) return; await api('DELETE', '/api/tags/' + d.id); await load(); },
   async token() { ui.token = (await api('POST', '/api/token')).token; await load(); },
   async revoke() { await api('DELETE', '/api/token'); ui.token = null; await load(); },
   async logout() { await api('POST', '/api/logout'); location.assign('/login'); },
@@ -403,13 +411,14 @@ const FORMS = {
     readForm(f);
     const d = ui.draft, s = d.kind === 'session';
     const body = { kind: d.kind, day: d.day, time: d.time || '', note: d.note || '', ...(s ? { activity_id: d.activity_id, subject: d.subject || '', minutes: d.minutes ?? null }
-      : { slot: d.slot || 'lunch', menu: d.menu || '', calories: d.calories ?? null, breakdown: d.breakdown || '' }) };
+      : { slot: d.slot || 'lunch', menu: d.menu || '', calories: d.calories ?? null, breakdown: d.breakdown || '', tags: d.tags || [] }) };
     await api(d.id ? 'PUT' : 'POST', '/api/entries' + (d.id ? '/' + d.id : ''), body);
     closeForm();
     showDay(d.day);
     await load();
   },
   async activity(f) { await api('POST', '/api/activities', { name: f.elements.name.value }); await load(); },
+  async tag(f) { ui.open.add('tag' + (await api('POST', '/api/tags', { name: f.elements.name.value })).id); await load(); },
   async password(f) { await api('POST', '/api/password', { current: f.elements.current.value, new: f.elements.new.value }); location.assign('/login'); },
 };
 /** Runs an action once at a time: a double click must not add an entry twice. */
@@ -429,9 +438,9 @@ document.addEventListener('submit', (e) => { e.preventDefault(); perform(FORMS[e
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'type') { readForm(t.form); openForm(ui.draft, ui.edit); }
-  if (t.dataset.save) perform(async () => { try { await api('PATCH', `/api/${t.dataset.save === 'subject' ? 'subjects' : 'activities'}/${t.dataset.id}`, { name: t.value }); } finally { await load(); } });
+  if (t.dataset.save) perform(async () => { try { await api('PATCH', `/api/${{ activity: 'activities', subject: 'subjects', tag: 'tags', meaning: 'tags' }[t.dataset.save]}/${t.dataset.id}`, { [t.dataset.save === 'meaning' ? 'meaning' : 'name']: t.value }); } finally { await load(); } });
 });
-document.addEventListener('toggle', (e) => { const id = +e.target.dataset?.id; if (id) e.target.open ? ui.open.add(id) : ui.open.delete(id); }, true);
+document.addEventListener('toggle', (e) => { const key = e.target.dataset?.key; if (key) e.target.open ? ui.open.add(key) : ui.open.delete(key); }, true);
 window.addEventListener('hashchange', () => {
   if (route().view !== 'settings') ui.token = null;
   if (route().view + route().id !== shownPage) showPeriod();

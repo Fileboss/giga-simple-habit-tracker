@@ -35,6 +35,9 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	write("PATCH /api/activities/{id}", apiUpdateActivity)
 	write("DELETE /api/activities/{id}", byID(deleteActivity))
 	write("PATCH /api/subjects/{id}", apiRenameSubject)
+	write("POST /api/tags", apiCreateTag)
+	write("PATCH /api/tags/{id}", apiUpdateTag)
+	write("DELETE /api/tags/{id}", byID(deleteTag))
 	write("POST /api/token", apiNewToken)
 	write("DELETE /api/token", func(tx *sql.Tx, _ *http.Request) (any, error) {
 		return nil, deleteSettings(tx, settingToken, settingTokenDate)
@@ -186,12 +189,16 @@ func (a *App) apiState(tx *sql.Tx, _ *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	ts, err := tags(tx)
+	if err != nil {
+		return nil, err
+	}
 	l, err := loadLedger(tx)
 	if err != nil {
 		return nil, err
 	}
 	created, err := setting(tx, settingTokenDate)
-	return map[string]any{"today": l.today, "first_day": l.first, "activities": as, "token_created": created,
+	return map[string]any{"today": l.today, "first_day": l.first, "activities": as, "tags": ts, "token_created": created,
 		"mcp_url": a.cfg.Origin + "/mcp", "version": version}, err
 }
 
@@ -199,6 +206,7 @@ type statsResponse struct {
 	PeriodRange
 	Activities []ActivityStats `json:"activities"`
 	Meals      MealStats       `json:"meals"`
+	Tags       []TagStats      `json:"meal_tags"`
 	Calories   []CaloriePoint  `json:"calories,omitempty"`
 }
 
@@ -211,6 +219,10 @@ func overview(tx *sql.Tx, l *ledger, r PeriodRange) (statsResponse, error) {
 			out.Activities = append(out.Activities, s)
 		}
 	}
+	if err != nil {
+		return out, err
+	}
+	out.Tags, err = tagStats(tx, r.From, r.To)
 	return out, err
 }
 
@@ -296,9 +308,13 @@ func apiMealStats(tx *sql.Tx, r *http.Request) (any, error) {
 	out := struct {
 		PeriodRange
 		Stats  MealStats      `json:"stats"`
+		Tags   []TagStats     `json:"tags"`
 		Days   []CaloriePoint `json:"days,omitempty"`
 		Months []CalorieMonth `json:"months,omitempty"`
 	}{PeriodRange: rg, Stats: l.mealStats(rg)}
+	if out.Tags, err = tagStats(tx, rg.From, rg.To); err != nil {
+		return nil, err
+	}
 	switch rg.Period {
 	case Year:
 		out.Months = l.calorieMonths(rg)
@@ -415,6 +431,28 @@ func apiRenameSubject(tx *sql.Tx, r *http.Request) (any, error) {
 	return nil, renameSubject(tx, id, in.Name)
 }
 
+func apiCreateTag(tx *sql.Tx, r *http.Request) (any, error) {
+	in, err := decode[struct {
+		Name string `json:"name"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	return createTag(tx, in.Name, "")
+}
+
+func apiUpdateTag(tx *sql.Tx, r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	p, err := decode[tagPatch](r)
+	if err != nil {
+		return nil, err
+	}
+	return nil, updateTag(tx, id, p)
+}
+
 func apiNewToken(tx *sql.Tx, _ *http.Request) (any, error) {
 	token, err := newMCPToken(tx)
 	return map[string]string{"token": token}, err
@@ -469,10 +507,14 @@ func (a *App) apiExport(w http.ResponseWriter, r *http.Request) {
 		Version    int        `json:"version"`
 		ExportedAt string     `json:"exported_at"`
 		Activities []Activity `json:"activities"`
+		Tags       []Tag      `json:"tags"`
 		Entries    []Entry    `json:"entries"`
 	}{Format: "giga-simple-habit-tracker", Version: 1, ExportedAt: now().UTC().Format(time.RFC3339)}
 	err := withTx(a.db, func(tx *sql.Tx) (err error) {
 		if out.Activities, err = activities(tx); err != nil {
+			return err
+		}
+		if out.Tags, err = tags(tx); err != nil {
 			return err
 		}
 		out.Entries, err = entries(tx, entryFilter{To: today()})

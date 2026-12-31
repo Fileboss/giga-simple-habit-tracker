@@ -21,6 +21,8 @@ te prévient si ce dîner était déjà noté.
 
 - **Deux sortes d'entrées** : les séances (activité, sujet, durée) et les repas (menu, calories estimées
   par l'agent, avec son calcul).
+- **Des tags sur les repas** : végétarien, végan, healthy, resto, ou les tiens. L'agent les devine
+  d'après la définition que tu donnes à chacun.
 - **Statistiques par semaine, mois et année** : comparées à ton propre rythme au même stade des périodes
   précédentes, tendance, calendriers de l'année et du mois.
 - **Temps par titre** : 6 h 30 sur *Le Seigneur des anneaux*, 18 h sur *Age of Empires II*. Les titres

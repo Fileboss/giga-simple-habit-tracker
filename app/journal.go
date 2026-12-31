@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -301,6 +302,125 @@ func subjectStats(q querier, activity int64, from, to Day) ([]SubjectStats, erro
 }
 
 // ---------------------------------------------------------------------------
+// Tags of meals
+
+type Tag struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Meaning string `json:"meaning"`
+	Meals   int    `json:"meals"`
+}
+
+// tags returns every tag in creation order, with the number of meals that carry it.
+func tags(q querier) ([]Tag, error) {
+	return collect(q, func(r *sql.Rows) (t Tag, err error) {
+		err = r.Scan(&t.ID, &t.Name, &t.Meaning, &t.Meals)
+		return t, err
+	}, `SELECT t.id, t.name, t.meaning, COUNT(e.id) FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id
+		LEFT JOIN entries e ON e.id = et.entry_id AND e.deleted_at IS NULL GROUP BY t.id ORDER BY t.id`)
+}
+
+// checkTag cleans a name and a meaning; id is the tag being changed, 0 for a new one.
+func checkTag(tx *sql.Tx, id int64, name, meaning string) (string, string, error) {
+	name, err := cleanName(name)
+	if err != nil {
+		return "", "", err
+	}
+	if name == "" {
+		return "", "", invalid("err.nameRequired")
+	}
+	var other string
+	err = tx.QueryRow(`SELECT name FROM tags WHERE match_key = ? AND id <> ?`, matchKey(name), id).Scan(&other)
+	if err == nil {
+		return "", "", invalid("err.activityExists", other)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", "", err
+	}
+	meaning, err = cleanText(meaning, maxText)
+	return name, meaning, err
+}
+
+func createTag(tx *sql.Tx, name, meaning string) (Tag, error) {
+	name, meaning, err := checkTag(tx, 0, name, meaning)
+	if err != nil {
+		return Tag{}, err
+	}
+	res, err := tx.Exec(`INSERT INTO tags (name, match_key, meaning) VALUES (?, ?, ?)`, name, matchKey(name), meaning)
+	if err != nil {
+		return Tag{}, err
+	}
+	id, err := res.LastInsertId()
+	return Tag{ID: id, Name: name, Meaning: meaning}, err
+}
+
+type tagPatch struct {
+	Name    *string `json:"name"`
+	Meaning *string `json:"meaning"`
+}
+
+func updateTag(tx *sql.Tx, id int64, p tagPatch) error {
+	var name, meaning string
+	if err := tx.QueryRow(`SELECT name, meaning FROM tags WHERE id = ?`, id).Scan(&name, &meaning); err != nil {
+		return notFound(err)
+	}
+	if p.Name != nil {
+		name = *p.Name
+	}
+	if p.Meaning != nil {
+		meaning = *p.Meaning
+	}
+	name, meaning, err := checkTag(tx, id, name, meaning)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE tags SET name = ?, match_key = ?, meaning = ? WHERE id = ?`, name, matchKey(name), meaning, id)
+	return err
+}
+
+// deleteTag takes the tag off every meal. The meals stay.
+func deleteTag(tx *sql.Tx, id int64) error {
+	return changed(tx.Exec(`DELETE FROM tags WHERE id = ?`, id))
+}
+
+// tagIDs finds existing tags by name. An unknown one is refused, with the list of those that exist:
+// tags made up along the way would soon say the same thing in five words.
+func tagIDs(q querier, names []string) ([]int64, error) {
+	all, err := tags(q)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, name := range names {
+		i := slices.IndexFunc(all, func(t Tag) bool { return matchKey(t.Name) == matchKey(name) })
+		if i < 0 {
+			var known []string
+			for _, t := range all {
+				known = append(known, t.Name)
+			}
+			return nil, invalid("err.unknownTag", name, strings.Join(known, ", "))
+		}
+		if !slices.Contains(ids, all[i].ID) {
+			ids = append(ids, all[i].ID)
+		}
+	}
+	return ids, nil
+}
+
+type TagStats struct {
+	Name  string `json:"name"`
+	Meals int    `json:"meals"`
+}
+
+// tagStats counts the meals of each tag, those without any included. A meal counts once per tag.
+func tagStats(q querier, from, to Day) ([]TagStats, error) {
+	return collect(q, func(r *sql.Rows) (t TagStats, err error) {
+		err = r.Scan(&t.Name, &t.Meals)
+		return t, err
+	}, `SELECT t.name, COUNT(e.id) AS n FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id
+		LEFT JOIN entries e ON e.id = et.entry_id AND e.deleted_at IS NULL AND e.day BETWEEN ? AND ? GROUP BY t.id ORDER BY n DESC, t.id`, from, to)
+}
+
+// ---------------------------------------------------------------------------
 // Entries
 
 const (
@@ -322,10 +442,11 @@ type EntryInput struct {
 	Subject    string `json:"subject"`
 	Minutes    *int   `json:"minutes"`
 
-	Slot      string `json:"slot"`
-	Menu      string `json:"menu"`
-	Calories  *int   `json:"calories"`
-	Breakdown string `json:"breakdown"`
+	Slot      string   `json:"slot"`
+	Menu      string   `json:"menu"`
+	Calories  *int     `json:"calories"`
+	Breakdown string   `json:"breakdown"`
+	Tags      []string `json:"tags"`
 }
 
 type Entry struct {
@@ -340,10 +461,11 @@ type Entry struct {
 	Subject    string `json:"subject,omitempty"`
 	Minutes    *int   `json:"minutes,omitempty"`
 
-	Slot      string `json:"slot,omitempty"`
-	Menu      string `json:"menu,omitempty"`
-	Calories  *int   `json:"estimated_calories,omitempty"`
-	Breakdown string `json:"breakdown,omitempty"`
+	Slot      string   `json:"slot,omitempty"`
+	Menu      string   `json:"menu,omitempty"`
+	Calories  *int     `json:"estimated_calories,omitempty"`
+	Breakdown string   `json:"breakdown,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
 
 	Source    string `json:"source"`
 	DeletedAt *int64 `json:"deleted_at,omitempty"`
@@ -351,7 +473,7 @@ type Entry struct {
 
 func (e Entry) input() EntryInput {
 	return EntryInput{Kind: e.Kind, Day: e.Day, Time: e.Time, Note: e.Note, ActivityID: e.ActivityID, Subject: e.Subject, Minutes: e.Minutes,
-		Slot: e.Slot, Menu: e.Menu, Calories: e.Calories, Breakdown: e.Breakdown}
+		Slot: e.Slot, Menu: e.Menu, Calories: e.Calories, Breakdown: e.Breakdown, Tags: e.Tags}
 }
 
 // saveEntry creates the entry (id 0) or replaces it. newSubject says a subject was created.
@@ -392,7 +514,7 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 		if subject, newSubject, err = subjectID(tx, a.ID, in.Subject); err != nil {
 			return Entry{}, false, err
 		}
-		activity, in.Menu, in.Calories, in.Breakdown = &a.ID, "", nil, ""
+		activity, in.Menu, in.Calories, in.Breakdown, in.Tags = &a.ID, "", nil, "", nil
 	case kindMeal:
 		if !slices.Contains(slots, in.Slot) {
 			return Entry{}, false, invalid("err.slot", in.Slot)
@@ -414,6 +536,11 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 		return Entry{}, false, invalid("err.badRequest")
 	}
 
+	tagged, err := tagIDs(tx, in.Tags)
+	if err != nil {
+		return Entry{}, false, err
+	}
+
 	t := nowMs()
 	if id == 0 {
 		res, err := tx.Exec(`INSERT INTO entries (kind, day, time, note, activity_id, subject_id, minutes, slot, menu, calories, breakdown, source, created_at, updated_at)
@@ -429,6 +556,14 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 		calories = ?, breakdown = ?, updated_at = ? WHERE id = ?`,
 		in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, t, id); err != nil {
 		return Entry{}, false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM entry_tags WHERE entry_id = ?`, id); err != nil {
+		return Entry{}, false, err
+	}
+	for _, tag := range tagged {
+		if _, err := tx.Exec(`INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)`, id, tag); err != nil {
+			return Entry{}, false, err
+		}
 	}
 	e, err = entryByID(tx, id)
 	return e, newSubject, err
@@ -469,12 +604,17 @@ type entryFilter struct {
 }
 
 const entryColumns = `SELECT e.id, e.kind, e.day, e.time, e.note, COALESCE(e.activity_id, 0), COALESCE(a.name, ''), COALESCE(s.name, ''), e.minutes,
-	COALESCE(e.slot, ''), e.menu, e.calories, e.breakdown, e.source, e.deleted_at
+	COALESCE(e.slot, ''), e.menu, e.calories, e.breakdown, e.source, e.deleted_at,
+	(SELECT json_group_array(name) FROM (SELECT t.name FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE et.entry_id = e.id ORDER BY t.id))
 	FROM entries e LEFT JOIN activities a ON a.id = e.activity_id LEFT JOIN subjects s ON s.id = e.subject_id `
 
 func scanEntry(r interface{ Scan(...any) error }) (e Entry, err error) {
+	var names string
 	err = r.Scan(&e.ID, &e.Kind, &e.Day, &e.Time, &e.Note, &e.ActivityID, &e.Activity, &e.Subject, &e.Minutes,
-		&e.Slot, &e.Menu, &e.Calories, &e.Breakdown, &e.Source, &e.DeletedAt)
+		&e.Slot, &e.Menu, &e.Calories, &e.Breakdown, &e.Source, &e.DeletedAt, &names)
+	if err == nil {
+		err = json.Unmarshal([]byte(names), &e.Tags)
+	}
 	return e, err
 }
 

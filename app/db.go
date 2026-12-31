@@ -75,18 +75,34 @@ func migrate(db *sql.DB) error {
 			if _, err := tx.Exec(string(body)); err != nil {
 				return err
 			}
-			if i == 0 {
-				for _, key := range []string{"activity.sport", "activity.music", "activity.reading", "activity.films", "activity.games"} {
-					if _, err := createActivity(tx, T(key)); err != nil {
-						return err
-					}
-				}
+			if err := firstContent(tx, i); err != nil {
+				return err
 			}
 			_, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1))
 			return err
 		})
 		if err != nil {
 			return fmt.Errorf("migration %s: %w", names[i], err)
+		}
+	}
+	return nil
+}
+
+// firstContent adds what the owner starts with, in the language of the instance, to the tables a
+// migration has just created.
+func firstContent(tx *sql.Tx, migration int) error {
+	switch migration {
+	case 0:
+		for _, key := range []string{"activity.sport", "activity.music", "activity.reading", "activity.films", "activity.games"} {
+			if _, err := createActivity(tx, T(key)); err != nil {
+				return err
+			}
+		}
+	case 1:
+		for _, key := range []string{"tag.vegetarian", "tag.vegan", "tag.healthy", "tag.restaurant"} {
+			if _, err := createTag(tx, T(key), T(key+".meaning")); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

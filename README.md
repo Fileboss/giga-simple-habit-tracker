@@ -21,6 +21,8 @@ and tells you if that dinner was already logged.
 
 - **Two kinds of entries**: sessions (activity, subject, duration) and meals (menu, calories
   estimated by the agent, with its working).
+- **Tags on meals**: vegetarian, vegan, healthy, restaurant, or yours. The agent deduces them from the
+  meaning you give to each.
 - **Statistics by week, month and year**: compared with your own usual pace at the same stage of the
   previous periods, trend, year and month calendars.
 - **Time per title**: 6 h 30 on *The Lord of the Rings*, 18 h on *Age of Empires II*. Existing titles are
@@ -81,11 +83,11 @@ must be able to reach the app; the app can stay on a private network.
 | Tool | |
 |---|---|
 | `get_journal` | today's date, activities and subjects, what is already logged today |
-| `log_session`, `log_meal` | log what was done; a meal needs its calories and their working |
+| `log_session`, `log_meal` | log what was done; a meal needs its calories, their working and its tags |
 | `update_entry`, `delete_entry`, `restore_entry` | correct |
 | `list_entries`, `get_stats` | read |
 | `find_subjects` | search titles, with the time spent on each |
-| `create_activity` | after asking you |
+| `create_activity`, `create_tag` | after asking you |
 
 ## Configuration
 

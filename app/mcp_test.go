@@ -106,16 +106,32 @@ func TestAgentMustWorkOutCalories(t *testing.T) {
 	if _, refusal := use(t, s, "log_meal", map[string]any{"slot": "lunch", "menu": "pasta"}); refusal == "" {
 		t.Error("a meal without calories was accepted")
 	}
-	if _, refusal := use(t, s, "log_meal", map[string]any{"slot": "lunch", "menu": "pasta", "estimated_calories": 700, "breakdown": " "}); !strings.Contains(refusal, "Work out") {
+	if _, refusal := use(t, s, "log_meal", map[string]any{"slot": "lunch", "menu": "pasta", "estimated_calories": 700, "tags": []string{}, "breakdown": " "}); !strings.Contains(refusal, "Work out") {
 		t.Errorf("no working: %q", refusal)
 	}
-	r, refusal := use(t, s, "log_meal", map[string]any{"slot": "lunch", "menu": "pasta", "estimated_calories": 700, "breakdown": "pasta 200 g: 700"})
+	r, refusal := use(t, s, "log_meal", map[string]any{"slot": "lunch", "menu": "pasta", "estimated_calories": 700, "breakdown": "pasta 200 g: 700", "tags": []string{"vegetarian"}})
 	if refusal != "" {
 		t.Fatal(refusal)
+	}
+	if tags := r["entry"].(map[string]any)["tags"].([]any); len(tags) != 1 || tags[0] != "Vegetarian" {
+		t.Errorf("tags: %v", tags)
+	}
+	if _, refusal := use(t, s, "log_meal", map[string]any{"slot": "lunch", "menu": "pasta", "estimated_calories": 700, "breakdown": "x"}); refusal == "" {
+		t.Error("the agent did not have to think about tags")
+	}
+	if j, _ := use(t, s, "get_journal", nil); j["meal_tags"].([]any)[0].(map[string]any)["meaning"] == nil {
+		t.Errorf("tags come without their meaning: %v", j["meal_tags"])
 	}
 	id := r["entry"].(map[string]any)["id"]
 	if _, refusal := use(t, s, "update_entry", map[string]any{"id": id, "menu": "pasta and cheese"}); !strings.Contains(refusal, "Work out") {
 		t.Errorf("new menu, old calories: %q", refusal)
+	}
+	r, _ = use(t, s, "update_entry", map[string]any{"id": id, "tags": []string{"Healthy", "Restaurant"}})
+	if e := r["entry"].(map[string]any); len(e["tags"].([]any)) != 2 || e["breakdown"] != "pasta 200 g: 700" {
+		t.Errorf("%v", e)
+	}
+	if r, _ = use(t, s, "get_stats", nil); r["meals"].(map[string]any)["meals"] != 1.0 || r["meal_tags"].([]any)[0].(map[string]any)["meals"] != 1.0 {
+		t.Errorf("%v", r)
 	}
 	if _, refusal := use(t, s, "update_entry", map[string]any{"id": id, "minutes": 10}); refusal == "" {
 		t.Error("a meal got a duration")

@@ -46,6 +46,10 @@ _Avoid_: Meal type, time
 What was eaten in a Meal, in the Owner's words.
 _Avoid_: Ingredients, food list
 
+**Tag**:
+A quality of a Meal, such as vegetarian or restaurant. The Owner defines the list and what each Tag means; the Agent deduces which ones apply.
+_Avoid_: Label, category, diet
+
 **Estimated calories**:
 The energy of a Meal as worked out by the Agent from its Menu. Always an approximation.
 _Avoid_: Calories (alone), nutrition facts
