@@ -22,6 +22,10 @@ _Avoid_: Log, event, record, check-in
 An Entry for time spent on an Activity, with a duration when it is known.
 _Avoid_: Workout, practice, occurrence
 
+**Day**:
+The date an Entry belongs to. A Day ends at 4 a.m., so a snack at 1 a.m. belongs to the evening before.
+_Avoid_: Date, calendar day
+
 **Activity**:
 Something the Owner devotes Sessions to, such as sport, music or reading. The Owner defines the list. Meals are not an Activity.
 _Avoid_: Habit, category, type
@@ -55,3 +59,7 @@ _Avoid_: Details, macros
 **Usual pace**:
 The Owner's own average over the four previous weeks, which the current week is compared to. It is a point of reference, not a target.
 _Avoid_: Goal, objective, target, streak
+
+**Counted day**:
+A Day with at least two Meals carrying Estimated calories. Only Counted days enter the calorie average.
+_Avoid_: Complete day, valid day
