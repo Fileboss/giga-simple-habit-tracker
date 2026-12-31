@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strings"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -120,6 +121,36 @@ func firstContent(tx *sql.Tx, migration int) error {
 			if _, err := tx.Exec(`UPDATE tags SET color = ? WHERE match_key = ?`, color, matchKey(T(key))); err != nil {
 				return err
 			}
+		}
+	case 4:
+		if err := addCounted(tx, "activity.social", "times"); err != nil {
+			return err
+		}
+		return addCounted(tx, "activity.sick", "days")
+	}
+	return nil
+}
+
+// addCounted adds an activity that is counted rather than timed, with its usual kinds. An owner who
+// already has one of that name keeps it as it is, and only gets the missing kinds.
+func addCounted(tx *sql.Tx, key, measure string) error {
+	var id int64
+	err := tx.QueryRow(`SELECT id FROM activities WHERE match_key = ?`, matchKey(T(key))).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		a, err := createActivity(tx, T(key))
+		if err != nil {
+			return err
+		}
+		id = a.ID
+		if err := updateActivity(tx, id, activityPatch{Measure: &measure}); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	for kind := range strings.SplitSeq(T(key+".subjects"), ", ") {
+		if _, err := keepSubject(tx, id, kind); err != nil {
+			return err
 		}
 	}
 	return nil

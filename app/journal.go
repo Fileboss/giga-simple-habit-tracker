@@ -75,6 +75,7 @@ type Activity struct {
 	Color    int       `json:"color"`
 	Archived bool      `json:"archived"`
 	Counts   string    `json:"counts"`  // "books": the subjects are titles, and their number means something
+	Measure  string    `json:"measure"` // time, times or days: what sums it up
 	Entries  int       `json:"entries"` // trashed ones included: an activity still used cannot be deleted
 	Subjects []Subject `json:"subjects"`
 }
@@ -84,6 +85,7 @@ type Subject struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	Sessions int    `json:"sessions"`
+	Days     int    `json:"days"`
 	Minutes  int    `json:"minutes"`
 	Untimed  int    `json:"sessions_without_duration"`
 	FirstDay *Day   `json:"first_day"` // nil when nothing uses it any more
@@ -106,25 +108,27 @@ func (s Subject) matches(search string) bool {
 func activities(q querier) ([]Activity, error) {
 	out, err := collect(q, func(r *sql.Rows) (Activity, error) {
 		a := Activity{Subjects: []Subject{}}
-		err := r.Scan(&a.ID, &a.Name, &a.Color, &a.Archived, &a.Counts, &a.Entries)
+		err := r.Scan(&a.ID, &a.Name, &a.Color, &a.Archived, &a.Counts, &a.Measure, &a.Entries)
 		return a, err
-	}, `SELECT id, name, color, archived, counts, (SELECT COUNT(*) FROM entries e WHERE e.activity_id = a.id) FROM activities a ORDER BY id`)
+	}, `SELECT id, name, color, archived, counts, measure, (SELECT COUNT(*) FROM entries e WHERE e.activity_id = a.id) FROM activities a ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	err = each(q, func(r *sql.Rows) error {
 		var activity int64
 		var s Subject
-		if err := r.Scan(&activity, &s.ID, &s.Name, &s.Sessions, &s.Minutes, &s.Untimed, &s.FirstDay, &s.LastDay); err != nil {
+		if err := r.Scan(&activity, &s.ID, &s.Name, &s.Sessions, &s.Days, &s.Minutes, &s.Untimed, &s.FirstDay, &s.LastDay); err != nil {
 			return err
 		}
 		i := slices.IndexFunc(out, func(a Activity) bool { return a.ID == activity })
 		out[i].Subjects = append(out[i].Subjects, s)
 		return nil
-	}, `SELECT s.activity_id, s.id, s.name, COUNT(e.id) AS n, COALESCE(SUM(e.minutes), 0), COUNT(e.id) - COUNT(e.minutes), MIN(e.day), MAX(e.day) FROM subjects s
-		LEFT JOIN entries e ON e.subject_id = s.id AND e.deleted_at IS NULL GROUP BY s.id ORDER BY n DESC, s.name`)
+	}, `SELECT s.activity_id, s.id, s.name, COUNT(e.id) AS n, COUNT(DISTINCT e.day), COALESCE(SUM(e.minutes), 0), COUNT(e.id) - COUNT(e.minutes), MIN(e.day), MAX(e.day) FROM subjects s
+		LEFT JOIN entries e ON e.subject_id = s.id AND e.deleted_at IS NULL GROUP BY s.id ORDER BY n DESC, s.id`)
 	return out, err
 }
+
+var measures = []string{"time", "times", "days"}
 
 func findActivity(q querier, id int64) (Activity, error) {
 	all, err := activities(q)
@@ -174,7 +178,11 @@ func createActivity(tx *sql.Tx, name string) (Activity, error) {
 		if matchKey(a.Name) == matchKey(name) {
 			return Activity{}, invalid("err.activityExists", a.Name)
 		}
-		used[a.Color%colorCount]++
+		if a.Archived {
+			used[a.Color%colorCount]++
+		} else {
+			used[a.Color%colorCount] += 1000 // the color of an archived activity is almost free
+		}
 	}
 	color := slices.Index(used, slices.Min(used)) // the least used, in palette order
 	res, err := tx.Exec(`INSERT INTO activities (name, match_key, color) VALUES (?, ?, ?)`, name, matchKey(name), color)
@@ -182,7 +190,7 @@ func createActivity(tx *sql.Tx, name string) (Activity, error) {
 		return Activity{}, err
 	}
 	id, err := res.LastInsertId()
-	return Activity{ID: id, Name: name, Color: color, Subjects: []Subject{}}, err
+	return Activity{ID: id, Name: name, Color: color, Measure: "time", Subjects: []Subject{}}, err
 }
 
 type activityPatch struct {
@@ -190,6 +198,7 @@ type activityPatch struct {
 	Color    *int    `json:"color"`
 	Archived *bool   `json:"archived"`
 	Counts   *string `json:"counts"`
+	Measure  *string `json:"measure"`
 }
 
 func updateActivity(tx *sql.Tx, id int64, p activityPatch) error {
@@ -226,7 +235,14 @@ func updateActivity(tx *sql.Tx, id int64, p activityPatch) error {
 			return err
 		}
 	}
-	_, err = tx.Exec(`UPDATE activities SET name = ?, match_key = ?, color = ?, archived = ?, counts = ? WHERE id = ?`, a.Name, matchKey(a.Name), a.Color, a.Archived, a.Counts, id)
+	if p.Measure != nil {
+		if !slices.Contains(measures, *p.Measure) {
+			return invalid("err.badRequest")
+		}
+		a.Measure = *p.Measure
+	}
+	_, err = tx.Exec(`UPDATE activities SET name = ?, match_key = ?, color = ?, archived = ?, counts = ?, measure = ? WHERE id = ?`,
+		a.Name, matchKey(a.Name), a.Color, a.Archived, a.Counts, a.Measure, id)
 	return err
 }
 
@@ -263,6 +279,33 @@ func subjectID(tx *sql.Tx, activity int64, name string) (id *int64, created bool
 	return &n, true, err
 }
 
+// keepSubject adds a subject that stays even before anything uses it.
+func keepSubject(tx *sql.Tx, activity int64, name string) (Subject, error) {
+	if _, err := findActivity(tx, activity); err != nil {
+		return Subject{}, err
+	}
+	id, _, err := subjectID(tx, activity, name)
+	if err != nil {
+		return Subject{}, err
+	}
+	if id == nil {
+		return Subject{}, invalid("err.nameRequired")
+	}
+	_, err = tx.Exec(`UPDATE subjects SET kept = 1 WHERE id = ?`, *id)
+	return Subject{ID: *id, Name: name}, err
+}
+
+func deleteSubject(tx *sql.Tx, id int64) error {
+	var used bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM entries WHERE subject_id = ?)`, id).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return invalid("err.subjectUsed")
+	}
+	return changed(tx.Exec(`DELETE FROM subjects WHERE id = ?`, id))
+}
+
 // renameSubject merges into the existing subject when the new name is already taken: it is how
 // "running" and "footing" become one. Trashed entries follow.
 func renameSubject(tx *sql.Tx, id int64, name string) error {
@@ -289,6 +332,9 @@ func renameSubject(tx *sql.Tx, id int64, name string) error {
 	if _, err := tx.Exec(`UPDATE entries SET subject_id = ? WHERE subject_id = ?`, other, id); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`UPDATE subjects SET kept = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM subjects WHERE id = ? AND kept)`, other, id); err != nil {
+		return err
+	}
 	_, err = tx.Exec(`DELETE FROM subjects WHERE id = ?`, id)
 	return err
 }
@@ -297,14 +343,15 @@ type SubjectStats struct {
 	ID       int64  `json:"id,omitempty"`
 	Name     string `json:"name"` // empty for sessions without a subject
 	Sessions int    `json:"sessions"`
+	Days     int    `json:"days"`
 	Minutes  int    `json:"minutes"`
 }
 
 func subjectStats(q querier, activity int64, from, to Day) ([]SubjectStats, error) {
 	return collect(q, func(r *sql.Rows) (s SubjectStats, err error) {
-		err = r.Scan(&s.ID, &s.Name, &s.Sessions, &s.Minutes)
+		err = r.Scan(&s.ID, &s.Name, &s.Sessions, &s.Days, &s.Minutes)
 		return s, err
-	}, `SELECT COALESCE(s.id, 0), COALESCE(s.name, ''), COUNT(*), COALESCE(SUM(e.minutes), 0) AS m FROM entries e LEFT JOIN subjects s ON s.id = e.subject_id
+	}, `SELECT COALESCE(s.id, 0), COALESCE(s.name, ''), COUNT(*), COUNT(DISTINCT e.day), COALESCE(SUM(e.minutes), 0) AS m FROM entries e LEFT JOIN subjects s ON s.id = e.subject_id
 		WHERE e.activity_id = ? AND e.day BETWEEN ? AND ? AND e.deleted_at IS NULL GROUP BY e.subject_id ORDER BY m DESC, COUNT(*) DESC`, activity, from, to)
 }
 
@@ -479,6 +526,10 @@ type EntryInput struct {
 	Calories  *int     `json:"calories"`
 	Breakdown string   `json:"breakdown"`
 	Tags      []string `json:"tags"`
+
+	Bedtime  string `json:"bedtime"`
+	WakeTime string `json:"wake_time"`
+	Quality  string `json:"quality"`
 }
 
 type Entry struct {
@@ -499,13 +550,18 @@ type Entry struct {
 	Breakdown string   `json:"breakdown,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
 
+	Bedtime  string `json:"bedtime,omitempty"`
+	WakeTime string `json:"wake_time,omitempty"`
+	Quality  string `json:"quality,omitempty"`
+
 	Source    string `json:"source"`
 	DeletedAt *int64 `json:"deleted_at,omitempty"`
 }
 
 func (e Entry) input() EntryInput {
 	return EntryInput{Kind: e.Kind, Day: e.Day, Time: e.Time, Note: e.Note, ActivityID: e.ActivityID, Subject: e.Subject, Minutes: e.Minutes,
-		Slot: e.Slot, Menu: e.Menu, Calories: e.Calories, Breakdown: e.Breakdown, Tags: e.Tags}
+		Slot: e.Slot, Menu: e.Menu, Calories: e.Calories, Breakdown: e.Breakdown, Tags: e.Tags,
+		Bedtime: e.Bedtime, WakeTime: e.WakeTime, Quality: e.Quality}
 }
 
 // saveEntry creates the entry (id 0) or replaces it. newSubject says a subject was created.
@@ -529,9 +585,16 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 		return Entry{}, false, err
 	}
 
+	if in.Kind != kindNight {
+		in.Bedtime, in.WakeTime, in.Quality = "", "", ""
+	}
 	var activity, subject *int64
 	var slot *string
 	switch in.Kind {
+	case kindNight:
+		if err := checkNight(tx, id, &in); err != nil {
+			return Entry{}, false, err
+		}
 	case kindSession:
 		a, err := findActivity(tx, in.ActivityID)
 		if err != nil {
@@ -575,9 +638,9 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 
 	t := nowMs()
 	if id == 0 {
-		res, err := tx.Exec(`INSERT INTO entries (kind, day, time, note, activity_id, subject_id, minutes, slot, menu, calories, breakdown, source, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, source, t, t)
+		res, err := tx.Exec(`INSERT INTO entries (kind, day, time, note, activity_id, subject_id, minutes, slot, menu, calories, breakdown, bedtime, wake_time, quality, source, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, in.Bedtime, in.WakeTime, in.Quality, source, t, t)
 		if err != nil {
 			return Entry{}, false, err
 		}
@@ -585,8 +648,8 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 			return Entry{}, false, err
 		}
 	} else if _, err := tx.Exec(`UPDATE entries SET kind = ?, day = ?, time = ?, note = ?, activity_id = ?, subject_id = ?, minutes = ?, slot = ?, menu = ?,
-		calories = ?, breakdown = ?, updated_at = ? WHERE id = ?`,
-		in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, t, id); err != nil {
+		calories = ?, breakdown = ?, bedtime = ?, wake_time = ?, quality = ?, updated_at = ? WHERE id = ?`,
+		in.Kind, in.Day, in.Time, in.Note, activity, subject, in.Minutes, slot, in.Menu, in.Calories, in.Breakdown, in.Bedtime, in.WakeTime, in.Quality, t, id); err != nil {
 		return Entry{}, false, err
 	}
 	if _, err := tx.Exec(`DELETE FROM entry_tags WHERE entry_id = ?`, id); err != nil {
@@ -601,6 +664,38 @@ func saveEntry(tx *sql.Tx, id int64, in EntryInput, source string) (e Entry, new
 	return e, newSubject, err
 }
 
+// checkNight validates a night and clears what does not apply to it.
+func checkNight(tx *sql.Tx, id int64, in *EntryInput) error {
+	*in = EntryInput{Kind: kindNight, Day: in.Day, Note: in.Note, Bedtime: strings.TrimSpace(in.Bedtime), WakeTime: strings.TrimSpace(in.WakeTime), Quality: in.Quality}
+	for _, t := range []string{in.Bedtime, in.WakeTime} {
+		if t != "" && !timeFormat.MatchString(t) {
+			return invalid("err.time", t)
+		}
+	}
+	if in.Quality != "" && !slices.Contains(qualities, in.Quality) {
+		return invalid("err.quality", in.Quality)
+	}
+	if in.Bedtime+in.WakeTime+in.Quality == "" {
+		return invalid("err.nightEmpty")
+	}
+	if n := sleepMinutes(in.Day, in.Bedtime, in.WakeTime); n != nil && *n > maxSleep {
+		return invalid("err.nightLong", in.Bedtime, in.WakeTime)
+	}
+	return oneNight(tx, id, in.Day)
+}
+
+// oneNight refuses a second night on the same day.
+func oneNight(tx *sql.Tx, id int64, day Day) error {
+	var other int64
+	err := tx.QueryRow(`SELECT id FROM entries WHERE kind = 'night' AND day = ? AND id <> ? AND deleted_at IS NULL`, day, id).Scan(&other)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return invalid("err.nightExists", day.String(), other)
+}
+
 // deleteEntry puts the entry in the trash; it can be restored for 30 days.
 func deleteEntry(tx *sql.Tx, id int64) (Entry, error) {
 	res, err := tx.Exec(`UPDATE entries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, nowMs(), id)
@@ -611,6 +706,13 @@ func deleteEntry(tx *sql.Tx, id int64) (Entry, error) {
 }
 
 func restoreEntry(tx *sql.Tx, id int64) (Entry, error) {
+	if e, err := entryByID(tx, id); err != nil {
+		return Entry{}, err
+	} else if e.Kind == kindNight {
+		if err := oneNight(tx, id, e.Day); err != nil {
+			return Entry{}, err
+		}
+	}
 	res, err := tx.Exec(`UPDATE entries SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL`, id)
 	if err := changed(res, err); err != nil {
 		return Entry{}, err
@@ -618,12 +720,13 @@ func restoreEntry(tx *sql.Tx, id int64) (Entry, error) {
 	return entryByID(tx, id)
 }
 
-// emptyTrash removes what was deleted more than 30 days ago, then the subjects nothing uses.
+// emptyTrash removes what was deleted more than 30 days ago, then the subjects nothing uses,
+// except those the owner keeps.
 func emptyTrash(tx *sql.Tx) error {
 	if _, err := tx.Exec(`DELETE FROM entries WHERE deleted_at < ?`, nowMs()-trashDays*24*3600*1000); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`DELETE FROM subjects WHERE NOT EXISTS (SELECT 1 FROM entries WHERE subject_id = subjects.id)`)
+	_, err := tx.Exec(`DELETE FROM subjects WHERE NOT kept AND NOT EXISTS (SELECT 1 FROM entries WHERE subject_id = subjects.id)`)
 	return err
 }
 
@@ -636,16 +739,19 @@ type entryFilter struct {
 }
 
 const entryColumns = `SELECT e.id, e.kind, e.day, e.time, e.note, COALESCE(e.activity_id, 0), COALESCE(a.name, ''), COALESCE(s.name, ''), e.minutes,
-	COALESCE(e.slot, ''), e.menu, e.calories, e.breakdown, e.source, e.deleted_at,
+	COALESCE(e.slot, ''), e.menu, e.calories, e.breakdown, e.bedtime, e.wake_time, e.quality, e.source, e.deleted_at,
 	(SELECT json_group_array(name) FROM (SELECT t.name FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE et.entry_id = e.id ORDER BY t.id))
 	FROM entries e LEFT JOIN activities a ON a.id = e.activity_id LEFT JOIN subjects s ON s.id = e.subject_id `
 
 func scanEntry(r interface{ Scan(...any) error }) (e Entry, err error) {
 	var names string
 	err = r.Scan(&e.ID, &e.Kind, &e.Day, &e.Time, &e.Note, &e.ActivityID, &e.Activity, &e.Subject, &e.Minutes,
-		&e.Slot, &e.Menu, &e.Calories, &e.Breakdown, &e.Source, &e.DeletedAt, &names)
+		&e.Slot, &e.Menu, &e.Calories, &e.Breakdown, &e.Bedtime, &e.WakeTime, &e.Quality, &e.Source, &e.DeletedAt, &names)
 	if err == nil {
 		err = json.Unmarshal([]byte(names), &e.Tags)
+	}
+	if e.Kind == kindNight {
+		e.Minutes = sleepMinutes(e.Day, e.Bedtime, e.WakeTime)
 	}
 	return e, err
 }
@@ -655,8 +761,8 @@ func entryByID(q querier, id int64) (Entry, error) {
 	return e, notFound(err)
 }
 
-// entries returns the latest day first; within a day, sessions then meals in the order they are
-// eaten. Hours before 4 a.m. come last: they are the end of that day.
+// entries returns the latest day first; within a day, the night that opens it, sessions, then
+// meals in the order they are eaten. Hours before 4 a.m. come last: they are the end of that day.
 func entries(q querier, f entryFilter) ([]Entry, error) {
 	where, args := `WHERE e.day BETWEEN ? AND ? AND e.deleted_at IS NULL`, []any{f.From, f.To}
 	if f.Trash {
@@ -668,7 +774,7 @@ func entries(q querier, f entryFilter) ([]Entry, error) {
 	if f.Activity != 0 {
 		where, args = where+` AND e.activity_id = ?`, append(args, f.Activity)
 	}
-	order := ` ORDER BY e.day DESC, e.kind DESC, CASE e.slot WHEN 'breakfast' THEN 1 WHEN 'lunch' THEN 2 WHEN 'dinner' THEN 3 ELSE 4 END,
+	order := ` ORDER BY e.day DESC, CASE e.kind WHEN 'night' THEN 1 WHEN 'session' THEN 2 ELSE 3 END, CASE e.slot WHEN 'breakfast' THEN 1 WHEN 'lunch' THEN 2 WHEN 'dinner' THEN 3 ELSE 4 END,
 		CASE WHEN e.time = '' THEN 1 WHEN e.time < '04:00' THEN 2 ELSE 0 END, e.time, e.id`
 	if f.Trash {
 		order = ` ORDER BY e.deleted_at DESC`

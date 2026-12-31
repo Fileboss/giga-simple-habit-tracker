@@ -68,7 +68,7 @@ func TestUsualPaceComparesTheSameDays(t *testing.T) {
 	if s.Sessions != 1 || s.Minutes != 30 || *s.DaysSince != 3 {
 		t.Errorf("week: %+v", s)
 	}
-	if u := s.Usual; u == nil || *u != (Usual{Sessions: 1, Minutes: 60, Periods: 4}) {
+	if u := s.Usual; u == nil || *u != (Usual{Sessions: 1, Days: 1, Minutes: 60, Periods: 4}) {
 		t.Errorf("at this stage: %+v, want Mondays only", u)
 	}
 	if u := s.UsualWhole; u == nil || u.Minutes != 160 {

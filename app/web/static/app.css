@@ -3,6 +3,8 @@
   --paper: #fbfaf7; --ink: #2e2e2c; --soft: #62625d; --shade: 46,46,44;
   --empty: #ecebe5; --line: rgba(var(--shade), .11); --raised: #fffefb;
   --button: #4f5e4b; --danger: #9b4a3f; --meal: #a8801a;
+  /* Nights: good, average, bad, not rated. */
+  --night: #2f7fae; --fair: #b98a1a; --bad: #b8433f; --unrated: #a5a49c;
   /* Activity and tag colors, given to activities in this order. Checked for color blindness, each against the next. */
   --a0: #1f9d78; --a1: #5a6ad4; --a2: #e2703a; --a3: #b0487f; --a4: #2b8fc4; --a5: #6f8f1e; --a6: #8d4fc0; --a7: #c0453f;
   --sans: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
@@ -12,6 +14,7 @@
   --paper: #1d1d1b; --ink: #ecebe5; --soft: #a9a8a0; --shade: 236,235,229;
   --empty: #31312e; --raised: #272725;
   --button: #5d6d57; --danger: #e08a7d; --meal: #b8902c;
+  --night: #4a9fd0; --fair: #c4972e; --bad: #dc6058; --unrated: #77766f;
   --a0: #1fa37e; --a1: #7282e4; --a2: #dd6b36; --a3: #b5478a; --a4: #3a9dd0; --a5: #8aa832; --a6: #a06fd6; --a7: #dc6058;
 } }
 * { box-sizing: border-box; }
@@ -82,6 +85,10 @@ section { margin-top: 34px; }
 .l2 { background: color-mix(in oklab, var(--c) 52%, var(--empty)) !important; }
 .l3 { background: color-mix(in oklab, var(--c) 76%, var(--empty)) !important; }
 .l4 { background: var(--c) !important; }
+.heat button.good { background: var(--night); }
+.heat button.average { background: var(--fair); }
+.heat button.bad { background: var(--bad); }
+.heat button.unrated { background: var(--unrated); }
 .heat button.hollow { background: none; box-shadow: inset 0 0 0 1px var(--c); }
 .heat button:hover { outline: 1.5px solid var(--soft); }
 .heat button.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -201,6 +208,7 @@ pre { background: rgba(var(--shade), .06); border-radius: 10px; padding: 12px 14
 #notice span:last-child { padding-right: 10px; }
 #tip { position: absolute; z-index: 9; pointer-events: none; background: #20201e; color: #f4f3ee; font-size: 13px; line-height: 1.4; padding: 6px 10px; border-radius: 8px; max-width: 240px; white-space: pre-line; }
 
+@media (min-width: 721px) { .chips { flex-wrap: wrap; } }
 @media (max-width: 720px) {
   main { padding-top: 16px; }
   h1 { font-size: 25px; }

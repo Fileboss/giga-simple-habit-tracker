@@ -15,7 +15,7 @@ _Avoid_: Bot, Claude, AI
 ## Journal
 
 **Entry**:
-One thing the Owner did on a given day: either a Session or a Meal. It records a fact, never an intention.
+One thing the Owner did on a given day: a Session, a Meal or a Night. It records a fact, never an intention.
 _Avoid_: Log, event, record, check-in
 
 **Session**:
@@ -27,7 +27,7 @@ The date an Entry belongs to. A Day ends at 4 a.m., so a snack at 1 a.m. belongs
 _Avoid_: Date, calendar day
 
 **Activity**:
-Something the Owner devotes Sessions to, such as sport, music, reading, films or video games. The Owner defines the list. Meals are not an Activity.
+Something the Owner devotes Sessions to, such as sport, music, reading, films, video games or social life. It is measured in time, in number of times or in number of days. The Owner defines the list. Meals are not an Activity.
 _Avoid_: Habit, category, type
 
 **Subject**:
@@ -37,6 +37,22 @@ _Avoid_: Tag, label, sub-activity, detail
 **Meal**:
 An Entry for something eaten: its Slot, its Menu and, when known, its Estimated calories.
 _Avoid_: Food, dish
+
+**Night**:
+An Entry for how the Owner slept, as they tell it: bedtime, wake time and Quality, as far as known. It belongs to the Day of waking up, and there is one per Day.
+_Avoid_: Sleep session, nap
+
+**Quality**:
+What the Owner thought of a Night: good, average or bad.
+_Avoid_: Score, rating
+
+**Outing**:
+A Session of the social life Activity: something done with other people. Its Subject is the kind, such as a bar or a family dinner. A film seen with friends is an Outing and a Session of films.
+_Avoid_: Event, social activity
+
+**Sick day**:
+A Day the Owner says they were ill. Its Session, in the activity of that name, has the illness as its Subject. Two illnesses on one Day are one Sick day.
+_Avoid_: Symptom, health record
 
 **Slot**:
 The place of a Meal in the day: breakfast, lunch, dinner or snack.

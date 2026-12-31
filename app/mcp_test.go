@@ -56,7 +56,7 @@ func use(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) (
 func TestAgentLogsADay(t *testing.T) {
 	h := newHarness(t)
 	s := h.agent()
-	if j, _ := use(t, s, "get_journal", nil); j["today"] != "2026-12-31" || j["weekday"] != "Thursday" || len(j["activities"].([]any)) != 5 {
+	if j, _ := use(t, s, "get_journal", nil); j["today"] != "2026-12-31" || j["weekday"] != "Thursday" || len(j["activities"].([]any)) != 7 {
 		t.Fatalf("%v", j)
 	}
 	r, refusal := use(t, s, "log_session", map[string]any{"activity": "sport", "subject": "Running", "minutes": 40, "day": "2026-12-30"})
@@ -92,7 +92,7 @@ func TestAgentLogsADay(t *testing.T) {
 	if r, _ = use(t, s, "list_entries", map[string]any{"from": "2026-12-01", "activity": "Sport"}); len(r["entries"].([]any)) != 2 {
 		t.Errorf("%v", r)
 	}
-	if r, _ = use(t, s, "get_stats", map[string]any{"period": "month"}); len(r["activities"].([]any)) != 5 {
+	if r, _ = use(t, s, "get_stats", map[string]any{"period": "month"}); len(r["activities"].([]any)) != 7 {
 		t.Errorf("%v", r)
 	}
 	if r, _ = use(t, s, "get_stats", map[string]any{"activity": "Sport"}); len(r["subjects"].([]any)) != 2 {
@@ -149,7 +149,7 @@ func TestAgentRefusals(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"log_session", map[string]any{"activity": "Drawing"}, "Sport, Music, Reading, Films, Video games"},
+		{"log_session", map[string]any{"activity": "Drawing"}, "Sport, Music, Reading, Films, Video games, Social life, Sick days"},
 		{"log_session", map[string]any{"activity": "Sport", "day": "2027-01-01"}, "today is 2026-12-31"},
 		{"log_session", map[string]any{"activity": "Sport", "day": "yesterday"}, "YYYY-MM-DD"},
 		{"delete_entry", map[string]any{"id": 99}, "Not found"},

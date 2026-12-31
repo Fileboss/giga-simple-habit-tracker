@@ -23,6 +23,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	get("/api/state", a.apiState)
 	get("/api/stats", apiStats)
 	get("/api/stats/meals", apiMealStats)
+	get("/api/stats/sleep", apiSleepStats)
 	get("/api/stats/activities/{id}", apiActivityStats)
 	get("/api/stats/subjects/{id}", apiSubjectStats)
 	get("/api/review", apiReview)
@@ -35,7 +36,9 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	write("POST /api/activities", apiCreateActivity)
 	write("PATCH /api/activities/{id}", apiUpdateActivity)
 	write("DELETE /api/activities/{id}", byID(deleteActivity))
+	write("POST /api/subjects", apiAddSubject)
 	write("PATCH /api/subjects/{id}", apiRenameSubject)
+	write("DELETE /api/subjects/{id}", byID(deleteSubject))
 	write("POST /api/tags", apiCreateTag)
 	write("PATCH /api/tags/{id}", apiUpdateTag)
 	write("DELETE /api/tags/{id}", byID(deleteTag))
@@ -208,12 +211,14 @@ type statsResponse struct {
 	Activities []ActivityStats `json:"activities"`
 	Meals      MealStats       `json:"meals"`
 	Tags       []TagStats      `json:"meal_tags"`
+	Sleep      SleepStats      `json:"sleep"`
+	Nights     []NightDay      `json:"nights,omitempty"`
 	Calories   []CaloriePoint  `json:"calories,omitempty"`
 }
 
 // overview leaves out the archived activities that have nothing in the period.
 func overview(tx *sql.Tx, l *ledger, r PeriodRange) (statsResponse, error) {
-	out := statsResponse{PeriodRange: r, Activities: []ActivityStats{}, Meals: l.mealStats(r)}
+	out := statsResponse{PeriodRange: r, Activities: []ActivityStats{}, Meals: l.mealStats(r), Sleep: l.sleepStats(r)}
 	as, err := activities(tx)
 	for _, a := range as {
 		if s := l.activity(a, r); !a.Archived || s.Sessions > 0 {
@@ -236,7 +241,7 @@ func apiStats(tx *sql.Tx, r *http.Request) (any, error) {
 	for i := range out.Activities {
 		out.Activities[i].Trend = l.trend(out.Activities[i].ActivityID, rg, 12)
 	}
-	out.Calories = l.calorieDays(rg.Through-13, rg.Through)
+	out.Calories, out.Nights = l.calorieDays(rg.Through-13, rg.Through), l.nightDays(rg.Through-13, rg.Through)
 	return out, err
 }
 
@@ -327,6 +332,28 @@ func apiMealStats(tx *sql.Tx, r *http.Request) (any, error) {
 	return out, nil
 }
 
+func apiSleepStats(tx *sql.Tx, r *http.Request) (any, error) {
+	l, rg, err := queryRange(tx, r)
+	if err != nil {
+		return nil, err
+	}
+	out := struct {
+		PeriodRange
+		Stats  SleepStats   `json:"stats"`
+		Days   []NightDay   `json:"days,omitempty"`
+		Months []SleepMonth `json:"months,omitempty"`
+	}{PeriodRange: rg, Stats: l.sleepStats(rg)}
+	switch rg.Period {
+	case Year:
+		out.Months = l.sleepMonths(rg)
+	case Month:
+		out.Days = l.nightDays(rg.From, rg.To)
+	default:
+		out.Days = l.nightDays(rg.Through-27, rg.Through)
+	}
+	return out, nil
+}
+
 func apiReview(tx *sql.Tx, r *http.Request) (any, error) {
 	at := today()
 	if s := r.FormValue("at"); s != "" {
@@ -350,6 +377,7 @@ type daySummary struct {
 	Meals    int          `json:"meals,omitempty"`
 	Calories int          `json:"calories,omitempty"`
 	Counted  bool         `json:"counted,omitempty"`
+	Night    *Night       `json:"night,omitempty"`
 }
 
 // apiDays feeds the calendars: the days that hold something, latest first.
@@ -372,9 +400,12 @@ func apiDays(tx *sql.Tx, r *http.Request) (any, error) {
 			m := l.meals[e.Day]
 			out = append(out, daySummary{Day: e.Day, Meals: m.Meals, Calories: m.Calories, Counted: l.counted(e.Day)})
 		}
-		if e.Kind == kindSession {
-			d := &out[len(out)-1]
+		d := &out[len(out)-1]
+		switch e.Kind {
+		case kindSession:
 			d.Sessions = append(d.Sessions, daySession{e.ActivityID, e.Subject, e.Minutes})
+		case kindNight:
+			d.Night = &Night{e.Bedtime, e.WakeTime, e.Quality, e.Minutes}
 		}
 	}
 	return out, nil
@@ -427,6 +458,17 @@ func apiUpdateActivity(tx *sql.Tx, r *http.Request) (any, error) {
 		return nil, err
 	}
 	return nil, updateActivity(tx, id, p)
+}
+
+func apiAddSubject(tx *sql.Tx, r *http.Request) (any, error) {
+	in, err := decode[struct {
+		ActivityID int64  `json:"activity_id"`
+		Name       string `json:"name"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	return keepSubject(tx, in.ActivityID, in.Name)
 }
 
 func apiRenameSubject(tx *sql.Tx, r *http.Request) (any, error) {

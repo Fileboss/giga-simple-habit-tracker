@@ -1,7 +1,7 @@
 # giga-simple-habit-tracker
 
-Un journal auto-hébergé de ce que tu fais vraiment : repas, sport, musique, livres, films, jeux vidéo.
-Tu le racontes à ton agent IA, il le note par [MCP](https://modelcontextprotocol.io) ; l'appli affiche
+Un journal auto-hébergé de ce que tu fais vraiment : repas, sommeil, sport, musique, livres, films,
+jeux vidéo, sorties. Tu le racontes à ton agent IA, il le note par [MCP](https://modelcontextprotocol.io) ; l'appli affiche
 les statistiques. Un binaire Go, un fichier SQLite, quelques Mo de RAM.
 
 [English version](README.md)
@@ -11,7 +11,7 @@ les statistiques. Un binaire Go, un fichier SQLite, quelques Mo de RAM.
 L'agent calcule les calories, devine les tags (végétarien, resto…), range la course sous ton sujet
 « Course » existant, et te prévient si ce dîner était déjà noté.
 
-![L'année : jours pour chaque tag de repas, livres, films et jeux avec le temps passé sur chacun, puis les autres activités mois par mois](docs/screenshots/review.fr.png)
+![L'année : jours pour chaque tag de repas, sommeil, livres, films et jeux avec le temps passé sur chacun, puis les autres activités mois par mois](docs/screenshots/review.fr.png)
 
 <p align="center">
   <img src="docs/screenshots/activity.fr.png" width="62%" alt="Jeux vidéo : temps par mois, et heures passées sur chaque titre depuis le début">
@@ -20,6 +20,8 @@ L'agent calcule les calories, devine les tags (végétarien, resto…), range la
 
 - **Statistiques** par semaine, mois et année, comparées à ton propre rythme.
 - **Temps par titre** : 18 h sur *Age of Empires II*, avec une recherche pour ne rien saisir en double.
+- **Sommeil et jours de maladie, comme tu les racontes** : coucher, réveil, bonne ou mauvaise nuit. Sans
+  capteur.
 - **Tes activités et tes tags**, et tout se corrige à la main.
 - **Privé** : aucune connexion sortante, export JSON. En français ou en anglais, clair et sombre, sur
   téléphone aussi.
@@ -59,8 +61,8 @@ outils MCP, sauvegarde.
 
 ![Tables activities, subjects, entries et tags, et leurs liens](docs/diagrams/data-model.svg)
 
-Une entrée est soit une séance (activité, sujet, minutes), soit un repas (moment, menu, calories, tags) ;
-[pourquoi](docs/adr/0003-two-entry-shapes-no-custom-measures.md). Trois autres tables gardent les
+Une entrée est une séance (activité, sujet, minutes), un repas (moment, menu, calories, tags) ou une
+nuit (coucher, réveil, qualité) ; [pourquoi](docs/adr). Trois autres tables gardent les
 réglages, les sessions du navigateur et les connexions ratées. Dessiné avec
 [simple-modelisation](https://github.com/Fileboss/simple-modelisation).
 
