@@ -1,0 +1,431 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Question: how should the statistics screen be organised?
+  Three variants on one page, switchable with ?variant=A|B|C, the top bar or the arrow keys:
+  A by activity, B by day (month calendar), C by week (written review).
+  All data is made up. Edits live in memory and vanish on reload.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette : écran de statistiques</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #fbfaf7; --ink: #2e2e2c; --soft: #62625d; --shade: 46,46,44;
+  --empty: #ecebe5; --line: rgba(var(--shade), .11); --raised: #fffefb;
+  --sport: #1f9d78; --music: #5a6ad4; --reading: #e2703a; --meal: #6d6b64;
+  --button: #4f5e4b; --danger: #9b4a3f;
+  --sans: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+  --serif: ui-serif, "New York", "Iowan Old Style", Palatino, Georgia, serif;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --paper: #1d1d1b; --ink: #ecebe5; --soft: #a9a8a0; --shade: 236,235,229;
+  --empty: #31312e; --raised: #272725;
+  --sport: #1fa37e; --music: #7282e4; --reading: #dd6b36; --meal: #a3a198;
+  --button: #6f8069; --danger: #e08a7d;
+} }
+* { box-sizing: border-box; }
+body { margin: 0; font: 400 15px/1.5 var(--sans); color: var(--ink); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+:focus-visible { outline: 2px solid var(--button); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; font-weight: 400; }
+h1 { font: 400 30px/1.2 var(--serif); }
+h2 { font: 600 18px/1.3 var(--serif); margin-bottom: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.soft { color: var(--soft); }
+.small { font-size: 13px; }
+
+/* prototype bar, not part of the design */
+.proto { display: flex; align-items: center; gap: 4px; max-width: 460px; margin: 0 auto 14px; padding: 5px;
+  border-radius: 999px; background: #20201e; color: #f4f3ee; font-size: 14px; position: sticky; top: 8px; z-index: 5; }
+.proto button { min-height: 36px; border-radius: 999px; padding: 0 12px; flex: 1; text-align: center; color: #c9c8c0; white-space: nowrap; }
+.proto button.arrow { flex: 0 0 36px; padding: 0; }
+.proto button[aria-pressed=true] { background: #f4f3ee; color: #20201e; }
+
+.app { background: var(--paper); border-radius: 18px; padding: 28px; max-width: 1000px; margin: 0 auto; }
+.app section { margin-top: 34px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.add, .main { background: var(--button); color: #fff; border-radius: 999px; min-height: 40px; padding: 0 18px; white-space: nowrap; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 8px; flex: none; }
+
+/* chips and segmented controls */
+.chips { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 18px -4px 0; padding: 4px; }
+.chips button { min-height: 40px; padding: 0 14px; border-radius: 999px; white-space: nowrap; color: var(--soft); }
+.chips button[aria-pressed=true] { background: rgba(var(--shade), .09); color: var(--ink); }
+.titlebar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.seg button { color: var(--soft); padding: 4px 8px; border-radius: 8px; }
+.seg button[aria-pressed=true] { color: var(--ink); background: rgba(var(--shade), .09); }
+
+/* bars */
+.plot { position: relative; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--line); }
+.plot > .col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+.plot > .col i { display: block; width: 100%; max-width: 24px; background: var(--c); border-radius: 4px 4px 0 0; }
+.plot > .col.dim i { opacity: .35; }
+.plot > .col:hover i { filter: brightness(1.12); }
+.plot .ref { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--soft); pointer-events: none; }
+.plot .ref span { position: absolute; right: 0; bottom: 3px; font-size: 12px; color: var(--soft); background: var(--paper); padding: 0 4px; border-radius: 4px; }
+.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ticks { display: flex; gap: 2px; font-size: 12px; color: var(--soft); margin-top: 4px; }
+.ticks span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; }
+.ticks span:last-child:not(:nth-child(-n+12)) { display: flex; justify-content: flex-end; }
+
+/* year calendar */
+.heatwrap { overflow-x: auto; padding: 3px; margin: 0 -3px; scrollbar-width: thin; }
+.heat { display: grid; grid-auto-flow: column; grid-template-rows: 16px repeat(7, 10px); grid-auto-columns: 10px; gap: 2px; width: max-content; }
+.heat .m { grid-row: 1; font-size: 12px; line-height: 14px; color: var(--soft); white-space: nowrap; width: 0; }
+.heat button { width: 10px; height: 10px; border-radius: 2.5px; background: var(--empty); }
+.heat button.hollow { background: none; box-shadow: inset 0 0 0 1px var(--c); }
+.heat button.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+.heat button:hover { outline: 1.5px solid var(--soft); }
+.scale { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--soft); margin-top: 8px; }
+.scale i { width: 10px; height: 10px; border-radius: 2.5px; }
+
+/* entries */
+.entry { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; width: 100%; padding: 11px 0; border-top: 1px solid var(--line); }
+.entry:hover .t { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.entry .t { display: flex; align-items: baseline; }
+.entry .sub { grid-column: 1; padding-left: 18px; font-size: 13px; color: var(--soft); }
+.entry .v { text-align: right; white-space: nowrap; }
+.daygroup { margin-top: 20px; }
+.daygroup h3 { font: 600 15px/1.4 var(--serif); padding-bottom: 6px; }
+form.edit { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 6px 0 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+form.edit label { font-size: 13px; color: var(--soft); display: grid; gap: 4px; align-content: start; }
+form.edit .wide { grid-column: 1 / -1; }
+form.edit input, form.edit select, form.edit textarea { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(var(--shade), .22); background: var(--paper); color: var(--ink); font-size: 16px; }
+form.edit .row { display: flex; gap: 14px; align-items: center; }
+form.edit .del { color: var(--danger); margin-left: auto; min-height: 40px; }
+form.edit .plain { min-height: 40px; }
+.toast { margin-top: 16px; padding: 10px 16px; border-radius: 10px; background: #20201e; color: #f4f3ee; display: flex; justify-content: space-between; }
+.toast button { color: #e9dcb0; }
+
+/* A */
+.over { display: grid; grid-template-columns: 130px 1fr 170px; gap: 6px 24px; align-items: center; width: 100%; padding: 18px 0; border-top: 1px solid var(--line); }
+.over:last-child { border-bottom: 1px solid var(--line); }
+.over .name { font: 600 18px/1.3 var(--serif); display: flex; align-items: baseline; }
+.over .big { font-size: 22px; }
+.over .plot { border: 0; }
+.kpis { display: flex; gap: 14px 44px; flex-wrap: wrap; margin-top: 24px; }
+.kpis b { display: block; font: 400 34px/1.15 var(--sans); }
+.split { display: grid; grid-template-columns: minmax(90px, auto) 1fr auto; gap: 10px 12px; align-items: center; }
+.split i { display: block; height: 14px; border-radius: 0 4px 4px 0; background: var(--c); min-width: 2px; }
+
+/* B */
+.monthnav { display: flex; align-items: center; gap: 4px; }
+.monthnav button { width: 40px; height: 40px; text-align: center; border-radius: 50%; font-size: 20px; }
+.monthnav button:hover { background: rgba(var(--shade), .06); }
+.monthnav button:disabled { opacity: .25; }
+.legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 20px; }
+.legend > div { border-left: 4px solid var(--c); padding-left: 10px; line-height: 1.4; }
+.bgrid { display: grid; grid-template-columns: 1fr 290px; gap: 32px; margin-top: 24px; align-items: start; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal .dow { text-align: center; font-size: 12px; color: var(--soft); }
+.cal button { min-height: 78px; border-radius: 8px; padding: 6px; background: rgba(var(--shade), .035); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cal button:hover { background: rgba(var(--shade), .08); }
+.cal button.sel { box-shadow: inset 0 0 0 2px var(--ink); }
+.cal button:disabled { opacity: .35; cursor: default; }
+.cal .d { font-size: 13px; }
+.cal button i { display: block; height: 7px; border-radius: 0 3px 3px 0; background: var(--c); }
+.cal .k { margin-top: auto; font-size: 12px; color: var(--soft); }
+.cal .k.dim { opacity: .55; }
+.months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+.months button { text-align: center; font-size: 12px; color: var(--soft); border-radius: 8px; padding: 6px 0 4px; }
+.months button[aria-pressed=true] { background: rgba(var(--shade), .09); color: var(--ink); }
+.months .stack { height: 80px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; margin-bottom: 4px; }
+.months .stack i { display: block; width: 60%; max-width: 24px; background: var(--c); }
+.months .stack i:first-child { border-radius: 4px 4px 0 0; }
+.keys { display: flex; gap: 16px; font-size: 13px; color: var(--soft); flex-wrap: wrap; margin-top: 8px; }
+
+/* C */
+.review { font: 400 23px/1.5 var(--serif); max-width: 34em; margin-top: 22px; text-wrap: pretty; }
+.review b { font-weight: 600; text-decoration: underline; text-decoration-color: var(--c); text-decoration-thickness: 3px; text-underline-offset: 5px; }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.week .day { border-top: 2px solid rgba(var(--shade), .25); padding-top: 8px; min-width: 0; }
+.week .day.now { border-color: var(--ink); }
+.week .day h3 { font: 600 14px/1.3 var(--serif); margin-bottom: 8px; }
+.week .it { display: block; width: 100%; border-left: 4px solid var(--c); padding: 1px 0 1px 7px; margin-bottom: 8px; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.week .it:hover { background: rgba(var(--shade), .05); }
+.week .meal { font-size: 12.5px; }
+
+#tip { position: absolute; z-index: 9; pointer-events: none; background: #20201e; color: #f4f3ee; font-size: 13px; line-height: 1.4; padding: 6px 10px; border-radius: 8px; max-width: 240px; white-space: pre-line; }
+@media (max-width: 720px) {
+  .app { padding: 20px 16px; }
+  h1 { font-size: 25px; } .monthnav h1 { font-size: 20px; } .monthnav button { width: 32px; }
+  .over { grid-template-columns: 1fr auto; }
+  .over .plot { grid-column: 1 / -1; }
+  .legend { grid-template-columns: 1fr 1fr; }
+  .bgrid { grid-template-columns: 1fr; }
+  .cal button { min-height: 62px; padding: 4px; }
+  .cal .k { font-size: 11px; }
+  .week { grid-template-columns: 1fr; }
+  .week .day { display: grid; grid-template-columns: 72px 1fr; }
+  .week .day h3 { grid-row: 1 / 20; }
+  .week .it { grid-column: 2; font-size: 15px; }
+  .week .meal { font-size: 14px; }
+  .review { font-size: 20px; }
+  .kpis b { font-size: 28px; }
+}
+@media (max-width: 400px) { form.edit { grid-template-columns: 1fr; } .proto button { padding: 0 6px; } }
+</style>
+</head>
+<body>
+<div class="proto" role="group" aria-label="Choix de la maquette">
+  <button class="arrow" data-act="prev" aria-label="Maquette précédente">←</button>
+  <button data-act="variant" data-v="A">A · Activités</button>
+  <button data-act="variant" data-v="B">B · Jours</button>
+  <button data-act="variant" data-v="C">C · Semaines</button>
+  <button class="arrow" data-act="next" aria-label="Maquette suivante">→</button>
+</div>
+<main class="app" id="app"></main>
+<div id="tip" hidden></div>
+
+<script>
+/* ---------- made-up data: the year 2026, seen from Thursday 31 December ---------- */
+const TODAY = 364, DAY = 864e5, T0 = Date.UTC(2026, 0, 1, 12);
+const ACTS = { sport: 'Sport', music: 'Musique', reading: 'Lecture' };
+const SLOTS = ['Petit-déj', 'Midi', 'Soir', 'En-cas'];
+const dow = d => (d + 3) % 7, week = d => Math.floor((d + 3) / 7), monday = w => w * 7 - 3;
+const date = d => new Date(T0 + d * DAY);
+const fmt = (d, o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', ...o }).format(date(d));
+const month = d => date(d).getUTCMonth();
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = a => a[Math.floor(rnd() * a.length)];
+const MENUS = [
+  [['Tartines beurre confiture, café', 380, 'pain 80 g : 210, beurre 10 g : 75, confiture 30 g : 80, café : 15'],
+   ['Yaourt, muesli, banane', 420, 'yaourt : 90, muesli 60 g : 225, banane : 105'],
+   ['Deux œufs, pain complet, thé', 340, 'œufs : 155, pain 70 g : 175, thé : 10']],
+  [['Pâtes au pesto, parmesan', 780, 'pâtes 120 g : 430, pesto 45 g : 230, parmesan 30 g : 120'],
+   ['Bowl riz, saumon, avocat', 690, 'riz 80 g : 280, saumon 110 g : 230, avocat ½ : 140, sauce : 40'],
+   ['Sandwich jambon beurre, pomme', 610, 'baguette 125 g : 340, jambon : 70, beurre 15 g : 115, pomme : 85'],
+   ['Salade de lentilles, feta', 540, 'lentilles 200 g : 230, feta 60 g : 160, huile : 120, légumes : 30'],
+   ['Curry de pois chiches, riz', 720, 'pois chiches : 260, lait de coco : 180, riz 80 g : 280']],
+  [['Soupe de courge, pain, comté', 560, 'soupe : 220, pain 60 g : 155, comté 45 g : 185'],
+   ['Poulet rôti, pommes de terre', 740, 'poulet 180 g : 390, pommes de terre 250 g : 220, huile : 130'],
+   ['Pizza margherita', 890, 'pizza entière, environ 330 g : 890'],
+   ['Omelette aux champignons, salade', 480, 'trois œufs : 235, champignons : 35, beurre : 110, salade et huile : 100'],
+   ['Dahl, riz, yaourt', 650, 'lentilles corail : 270, riz 70 g : 245, huile : 90, yaourt : 45']],
+  [['Carré de chocolat, amandes', 210, 'chocolat 15 g : 85, amandes 20 g : 125'], ['Part de tarte aux pommes', 290, 'part de 120 g : 290']]
+];
+const BOOKS = ['Dune', 'Le Comte de Monte-Cristo', 'La Horde du Contrevent', 'Sapiens', 'Les Misérables'];
+let entries = [], nid = 1;
+const put = e => { entries.push({ id: nid++, note: '', ...e }); };
+for (let d = 0; d <= TODAY; d++) {
+  const w = dow(d), summer = d > 206 && d < 226, season = d / 365;
+  if (rnd() < ([0, .5, .15, .5, .1, .55, .3][w] + .05) * (summer ? .5 : 1)) {
+    const s = rnd() < .5 ? 'Course' : rnd() < .55 ? 'Escalade' : rnd() < .6 ? 'Vélo' : 'Musculation';
+    put({ d, k: 's', act: 'sport', sub: s, min: Math.round(({ Course: 38, Escalade: 95, Vélo: 75, Musculation: 45 })[s] * (.75 + rnd() * .5) / 5) * 5, note: s === 'Course' && rnd() < .4 ? '7 km, jambes lourdes' : '' });
+  }
+  if (!summer && rnd() < .28 + .22 * season) put({ d, k: 's', act: 'music', sub: rnd() < .72 ? 'Guitare' : 'Piano', min: rnd() < .12 ? null : pick([15, 20, 30, 30, 40, 45, 60]) });
+  if (rnd() < (summer ? .85 : .42)) put({ d, k: 's', act: 'reading', sub: BOOKS[Math.min(4, Math.floor(d / 74))], min: pick([15, 20, 25, 30, 40, 50, 75]) });
+  [.82, .93, .9, .3].forEach((p, s) => {
+    if (d === TODAY && s > 1) return;
+    if (rnd() < p) { const [menu, k, calc] = pick(MENUS[s]); put({ d, k: 'm', slot: s, menu, kcal: rnd() < .03 ? null : k, calc }); }
+  });
+}
+
+/* ---------- statistics ---------- */
+const on = d => entries.filter(e => e.d === d).sort((a, b) => b.k.localeCompare(a.k) || (a.slot ?? 0) - (b.slot ?? 0) || a.id - b.id);
+const sess = (act, a, b) => entries.filter(e => e.k === 's' && (!act || e.act === act) && e.d >= a && e.d <= b);
+const mins = l => l.reduce((s, e) => s + (e.min || 0), 0);
+/* A counted day is over and has at least two meals with calories: today never drags the average down. */
+const kcal = d => { const m = entries.filter(e => e.k === 'm' && e.d === d && e.kcal != null); return { v: m.reduce((s, e) => s + e.kcal, 0), n: m.length, ok: m.length >= 2 && d < TODAY, today: d === TODAY }; };
+const avgK = (a, b) => { let s = 0, n = 0; for (let d = Math.max(0, a); d <= Math.min(TODAY, b); d++) { const k = kcal(d); if (k.ok) { s += k.v; n++; } } return { v: n ? Math.round(s / n / 10) * 10 : null, n }; };
+/* This week is compared with the same days (Monday to today) of the four previous weeks. */
+const weekStat = (act, w) => {
+  const m = monday(w), last = w === week(TODAY) ? dow(TODAY) : 6, l = sess(act, m, m + last);
+  let n = 0, t = 0; for (let i = 1; i <= 4; i++) { const p = sess(act, m - 7 * i, m - 7 * i + last); n += p.length; t += mins(p); }
+  return { n: l.length, min: mins(l), un: n / 4, umin: Math.round(t / 4), partial: w === week(TODAY) };
+};
+const since = act => { const l = sess(act, 0, TODAY); return l.length ? TODAY - Math.max(...l.map(e => e.d)) : null; };
+const sinceTxt = act => { const n = since(act); return n == null ? 'jamais' : n === 0 ? 'aujourd’hui' : n === 1 ? 'hier' : `il y a ${n} jours`; };
+
+/* ---------- formatting ---------- */
+const dur = m => m == null ? 'sans durée' : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(Math.round(m % 60)).padStart(2, '0') : ''}`;
+const nb = n => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+const pl = (n, w) => `${nb(n)} ${w}${n >= 2 ? 's' : ''}`;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const longDay = d => d === TODAY ? 'Aujourd’hui' : d === TODAY - 1 ? 'Hier' : cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }));
+
+/* ---------- state and shared pieces ---------- */
+const S = { v: new URLSearchParams(location.search).get('variant') || 'A', tab: 'all', by: 'week', day: TODAY, picked: null, month: 11, week: week(TODAY), heat: 'sport', edit: null, undo: null };
+const btn = (act, label, on, data = '') => `<button data-act="${act}" ${data} aria-pressed="${on}">${label}</button>`;
+
+function entryRow(e) {
+  if (S.edit === e.id) return form(e);
+  const s = e.k === 's';
+  return `<button class="entry" data-act="edit" data-id="${e.id}" style="--c:var(--${s ? e.act : 'meal'})">
+    <span class="t"><span class="dot"></span>${esc(s ? e.sub : e.menu)}</span>
+    <span class="v num">${s ? dur(e.min) : e.kcal == null ? 'non estimé' : `≈ ${nb(e.kcal)} kcal`}</span>
+    <span class="sub">${s ? ACTS[e.act] : SLOTS[e.slot]}${s ? (e.note ? ' · ' + esc(e.note) : '') : e.calc ? ' · ' + esc(e.calc) : ''}</span></button>`;
+}
+function form(e) {
+  const s = e.k === 's', isNew = e.id === 'new';
+  const subs = s ? [...new Set(entries.filter(x => x.act === e.act).map(x => x.sub))] : [];
+  return `<form class="edit" data-id="${e.id}">
+    <label>Type<select name="kind" data-change="kind">${Object.entries(ACTS).map(([k, n]) => `<option value="${k}" ${e.act === k ? 'selected' : ''}>${n}</option>`).join('')}<option value="meal" ${s ? '' : 'selected'}>Repas</option></select></label>
+    <label>Date<input type="date" name="d" max="2026-12-31" min="2026-01-01" value="${date(e.d).toISOString().slice(0, 10)}"></label>
+    ${s ? `<label>Sujet<input name="sub" list="subs" value="${esc(e.sub)}"><datalist id="subs">${subs.map(x => `<option>${esc(x)}</option>`).join('')}</datalist></label>
+      <label>Durée en minutes (facultatif)<input name="min" type="number" min="1" value="${e.min ?? ''}"></label>
+      <label class="wide">Note (facultatif)<input name="note" value="${esc(e.note)}"></label>`
+    : `<label>Moment<select name="slot">${SLOTS.map((n, i) => `<option value="${i}" ${e.slot === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Calories estimées (facultatif)<input name="kcal" type="number" min="0" value="${e.kcal ?? ''}"></label>
+      <label class="wide">Menu<input name="menu" value="${esc(e.menu)}"></label>
+      <label class="wide">Détail du calcul<textarea name="calc" rows="2">${esc(e.calc)}</textarea></label>`}
+    <div class="wide row"><button class="main">Enregistrer</button><button type="button" class="plain" data-act="cancel">Annuler</button>${isNew ? '' : '<button type="button" class="del" data-act="delete">Supprimer</button>'}</div></form>`;
+}
+const newForm = () => S.edit === 'new' ? form(S.draft) : '';
+const toast = () => S.undo ? `<div class="toast" role="status"><span>Entrée supprimée</span><button data-act="undo">Rétablir</button></div>` : '';
+const dayList = d => `<div class="daygroup"><h3>${longDay(d)}</h3>${on(d).map(entryRow).join('') || '<p class="soft small">Rien de noté.</p>'}</div>`;
+
+function bars(items, h, o = {}) {
+  const max = Math.max(1, o.ref || 0, ...items.map(i => i.v)) * 1.08;
+  const line = o.line ? `<svg viewBox="0 0 ${items.length} 100" preserveAspectRatio="none"><polyline fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${o.line.map((v, i) => v == null ? '' : `${i + .5},${100 - v / max * 100}`).join(' ')}"/></svg>` : '';
+  return `<div class="plot" style="height:${h}px;--c:${o.c}">${items.map(i => `<span class="col ${i.dim ? 'dim' : ''}" ${i.tip ? `data-tip="${esc(i.tip)}"` : ''}><i style="height:${i.v / max * 100}%"></i></span>`).join('')}
+    ${o.ref ? `<div class="ref" style="bottom:${o.ref / max * 100}%"><span>${o.refTxt}</span></div>` : ''}${line}</div>
+    ${o.ticks === false ? '' : `<div class="ticks">${items.map(i => `<span>${i.t || ''}</span>`).join('')}</div>`}`;
+}
+function heat(key, act, sel) {
+  const mix = l => `color-mix(in oklab, var(--${key}) ${[0, 30, 52, 76, 100][l]}%, var(--empty))`;
+  let h = ''; for (let m = 0, d = 0; m < 12; m++) { h += `<span class="m" style="grid-column:${week(d) + (dow(d) ? 2 : 1)}">${m === 11 ? 'déc.' : fmt(d, { month: 'short' })}</span>`; d += new Date(Date.UTC(2026, m + 1, 0)).getUTCDate(); }
+  for (let d = 0; d <= TODAY; d++) {
+    let l = 0, txt, hollow = false;
+    if (key === 'meal') { const k = kcal(d); hollow = k.n > 0 && !k.ok; l = !k.ok ? 0 : k.v < 1500 ? 1 : k.v < 1900 ? 2 : k.v < 2200 ? 3 : 4; txt = k.n ? `≈ ${nb(k.v)} kcal${k.ok ? '' : k.today ? ', journée en cours' : ', un seul repas chiffré'}` : 'rien de noté'; }
+    else { const x = sess(key, d, d), m = mins(x); l = !x.length ? 0 : m <= 25 ? 1 : m <= 45 ? 2 : m <= 75 ? 3 : 4; txt = x.map(e => `${e.sub} ${dur(e.min)}`).join(', ') || 'rien'; }
+    h += `<button data-act="${act}" data-d="${d}" class="${hollow ? 'hollow' : ''} ${sel(d) ? 'sel' : ''}" style="grid-area:${dow(d) + 2}/${week(d) + 1};${hollow ? `--c:var(--${key})` : l ? 'background:' + mix(l) : ''}" data-tip="${esc(cap(fmt(d, { weekday: 'short', day: 'numeric', month: 'long' })))}\n${esc(txt)}" aria-label="${fmt(d, { day: 'numeric', month: 'long' })} : ${esc(txt)}"></button>`;
+  }
+  return `<div class="heatwrap"><div class="heat">${h}</div></div><div class="scale">moins ${[0, 1, 2, 3, 4].map(l => `<i style="background:${l ? mix(l) : 'var(--empty)'}"></i>`).join('')} plus</div>`;
+}
+const cmp = s => `d’habitude ${s.partial ? 'à ce stade' : ''} : ${pl(s.un, 'séance')}, ${dur(s.umin)}`.replace('  ', ' ');
+const heatChips = () => `<div class="seg small">${Object.entries({ ...ACTS, meal: 'Repas' }).map(([k, n]) => btn('heat', n, S.heat === k, `data-k="${k}"`)).join('')}</div>`;
+
+/* ---------- A: by activity ---------- */
+function A() {
+  const tabs = { all: 'Vue d’ensemble', ...ACTS, meal: 'Repas' };
+  let h = `<div class="head"><h1>Journal</h1><button class="add" data-act="new">Ajouter</button></div>${toast()}
+    <nav class="chips">${Object.entries(tabs).map(([k, n]) => btn('tab', n, S.tab === k, `data-k="${k}"`)).join('')}</nav>${newForm()}`;
+  return h + (S.tab === 'all' ? overview() : S.tab === 'meal' ? meals() : activity(S.tab));
+}
+const lastWeeks = (act, n) => Array.from({ length: n }, (_, i) => { const w = week(TODAY) - n + 1 + i, l = sess(act, monday(w), monday(w) + 6); return { v: mins(l), dim: w === week(TODAY), tip: `Semaine du ${fmt(monday(w), { day: 'numeric', month: 'long' })}${w === week(TODAY) ? ', en cours' : ''}\n${pl(l.length, 'séance')}, ${dur(mins(l))}`, t: i % 4 === 0 ? fmt(monday(w), { day: 'numeric', month: 'short' }) : '' }; });
+function overview() {
+  const a = avgK(TODAY - 7, TODAY - 1);
+  return `<section><div class="titlebar"><h2>Cette semaine</h2><span class="soft small">Barres : 12 semaines, 12 jours pour les repas</span></div>
+    ${Object.keys(ACTS).map(k => { const s = weekStat(k, week(TODAY)); return `<button class="over" data-act="tab" data-k="${k}" style="--c:var(--${k})">
+      <span class="name"><span class="dot"></span>${ACTS[k]}</span><span><span class="big num">${pl(s.n, 'séance')}, ${dur(s.min)}</span><br><span class="soft small">${cmp(s)}<br>Dernière : ${sinceTxt(k)}</span></span>
+      <span>${bars(lastWeeks(k, 12), 44, { c: `var(--${k})`, ticks: false })}</span></button>`; }).join('')}
+    <button class="over" data-act="tab" data-k="meal" style="--c:var(--meal)"><span class="name"><span class="dot"></span>Repas</span><span><span class="big num">${a.v ? `≈ ${nb(a.v)} kcal par jour` : 'pas assez de repas'}</span><br><span class="soft small">moyenne des 7 derniers jours, ${a.n} comptés</span></span>
+      <span>${bars(kdays(12), 44, { c: 'var(--meal)', ticks: false })}</span></button></section>
+    <section>${dayList(TODAY)}${dayList(TODAY - 1)}</section>`;
+}
+const kdays = n => Array.from({ length: n }, (_, i) => { const d = TODAY - n + 1 + i, k = kcal(d); return { v: k.v, dim: !k.ok, t: (n - 1 - i) % 7 === 0 ? fmt(d, { day: 'numeric', month: 'short' }) : '', tip: `${cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}\n≈ ${nb(k.v)} kcal, ${pl(k.n, 'repas').replace('repass', 'repas')}${k.ok ? '' : '\nNon compté dans la moyenne'}` }; });
+function activity(k) {
+  const s = weekStat(k, week(TODAY)), c = `var(--${k})`, all = sess(k, 0, TODAY), by = {};
+  all.forEach(e => (by[e.sub] ??= []).push(e));
+  const subs = Object.entries(by).sort((a, b) => mins(b[1]) - mins(a[1])), top = mins(subs[0]?.[1] || []) || 1;
+  const months = Array.from({ length: 12 }, (_, m) => { const l = all.filter(e => month(e.d) === m); const d = l[0]?.d ?? 0; return { v: mins(l), t: 'JFMAMJJASOND'[m], tip: `${cap(new Intl.DateTimeFormat('fr-FR', { month: 'long' }).format(new Date(2026, m, 15)))}\n${pl(l.length, 'séance')}, ${dur(mins(l))}` }; });
+  const wk = lastWeeks(k, 20), full = wk.slice(-5, -1).reduce((t, x) => t + x.v, 0) / 4;
+  const days = [...new Set(all.map(e => e.d))].sort((a, b) => b - a).slice(0, 5);
+  return `<div class="kpis"><div><b class="num">${nb(s.n)}</b>${s.n >= 2 ? 'séances' : 'séance'} cette semaine<br><span class="soft small">d’habitude à ce stade : ${nb(s.un)}</span></div>
+      <div><b class="num">${dur(s.min)}</b>cette semaine<br><span class="soft small">d’habitude à ce stade : ${dur(s.umin)}</span></div>
+      <div><b>${cap(sinceTxt(k))}</b>dernière séance</div></div>
+    <section><div class="titlebar"><h2>Temps passé</h2><div class="seg small">${btn('by', 'par semaine', S.by === 'week', 'data-k="week"')}${btn('by', 'par mois', S.by === 'month', 'data-k="month"')}</div></div>
+      ${S.by === 'week' ? bars(wk, 150, { c, ref: full, refTxt: `habitude ${dur(full)}` }) : bars(months, 150, { c })}</section>
+    <section><div class="titlebar"><h2>Année 2026</h2><span class="soft small">${pl(all.length, 'séance')}, ${dur(mins(all))}</span></div>${heat(k, 'pick', d => d === S.picked)}${S.picked != null ? dayList(S.picked) : ''}</section>
+    <section><h2>Par sujet</h2><div class="split" style="--c:${c}">${subs.map(([n, l]) => `<span>${esc(n)}</span><i style="width:${mins(l) / top * 100}%" data-tip="${esc(n)}\n${pl(l.length, 'séance')}, ${dur(mins(l))}"></i><span class="num soft">${dur(mins(l))}</span>`).join('')}</div></section>
+    <section><h2>Dernières séances</h2>${days.map(d => `<div class="daygroup"><h3>${longDay(d)}</h3>${on(d).filter(e => e.act === k).map(entryRow).join('')}</div>`).join('')}</section>`;
+}
+function meals() {
+  const a = avgK(TODAY - 7, TODAY - 1), p = avgK(TODAY - 35, TODAY - 8), n = 28, line = Array.from({ length: n }, (_, i) => avgK(TODAY - n + 1 + i - 6, TODAY - n + 1 + i).v);
+  return `<div class="kpis"><div><b class="num">≈ ${nb(a.v)} kcal</b>par jour, moyenne des 7 derniers jours<br><span class="soft small">${a.n} jours comptés</span></div><div><b class="num">≈ ${nb(p.v)} kcal</b>par jour, les quatre semaines d’avant</div></div>
+    <section><h2>Calories estimées par jour</h2>${bars(kdays(n), 170, { c: 'color-mix(in oklab, var(--meal) 48%, var(--paper))', line })}<div class="keys"><span style="--c:var(--ink)">━ moyenne sur 7 jours</span><span>Barre claire : jour non compté (en cours, ou moins de deux repas chiffrés)</span></div></section>
+    <section><h2>Année 2026</h2>${heat('meal', 'pick', d => d === S.picked)}${S.picked != null ? dayList(S.picked) : ''}</section>
+    <section><h2>Derniers repas</h2>${[0, 1, 2].map(i => `<div class="daygroup"><h3>${longDay(TODAY - i)}</h3>${on(TODAY - i).filter(e => e.k === 'm').map(entryRow).join('')}</div>`).join('')}</section>`;
+}
+
+/* ---------- B: by day ---------- */
+function B() {
+  const first = Math.round((Date.UTC(2026, S.month, 1, 12) - T0) / DAY), len = new Date(Date.UTC(2026, S.month + 1, 0)).getUTCDate(), last = first + len - 1;
+  const name = new Intl.DateTimeFormat('fr-FR', { month: 'long' }).format(new Date(2026, S.month, 15)), k = avgK(first, last);
+  const cells = Array.from({ length: len }, (_, i) => { const d = first + i, x = on(d).filter(e => e.k === 's'), q = kcal(d);
+    return `<button data-act="day" data-d="${d}" class="${d === S.day ? 'sel' : ''}" ${i ? '' : `style="grid-column:${dow(d) + 1}"`} data-tip="${esc(cap(fmt(d, { weekday: 'long', day: 'numeric' })))}\n${esc(x.map(e => `${e.sub} ${dur(e.min)}`).join('\n') || 'Aucune séance')}${q.n ? `\n≈ ${nb(q.v)} kcal` : ''}">
+      <span class="d num">${i + 1}</span>${x.map(e => `<i style="--c:var(--${e.act});width:${Math.min(100, 18 + (e.min || 0) * .82)}%"></i>`).join('')}<span class="k num ${q.ok ? '' : 'dim'}">${q.n ? nb(q.v) : ''}</span></button>`; }).join('');
+  const totals = Array.from({ length: 12 }, (_, m) => Object.fromEntries(Object.keys(ACTS).map(a => [a, mins(sess(a, 0, TODAY).filter(e => month(e.d) === m))]))), max = Math.max(...totals.map(t => t.sport + t.music + t.reading));
+  return `<div class="head"><div class="monthnav"><button data-act="month" data-n="-1" aria-label="Mois précédent" ${S.month ? '' : 'disabled'}>‹</button><h1>${cap(name)} 2026</h1><button data-act="month" data-n="1" aria-label="Mois suivant" ${S.month < 11 ? '' : 'disabled'}>›</button></div><button class="add" data-act="new">Ajouter</button></div>${toast()}${newForm()}
+    <div class="legend">${Object.keys(ACTS).map(a => { const l = sess(a, first, last), s = weekStat(a, week(TODAY)); return `<div style="--c:var(--${a})">${ACTS[a]}<br><span class="num">${dur(mins(l))}</span> <span class="soft small">en ${pl(l.length, 'séance')}</span><br><span class="soft small" data-tip="Cette semaine : ${pl(s.n, 'séance')}, ${dur(s.min)}\n${cap(cmp(s))}">dernière : ${sinceTxt(a)}</span></div>`; }).join('')}
+      <div style="--c:var(--meal)">Repas<br><span class="num">≈ ${nb(k.v || 0)} kcal</span> <span class="soft small">par jour</span><br><span class="soft small">${k.n} jours comptés</span></div></div>
+    <div class="bgrid"><div class="cal">${['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>${dayList(S.day).replace('daygroup"', 'daygroup" style="margin:0"')}</div>
+    <section><h2>Temps par mois</h2><div class="months">${totals.map((t, m) => `<button data-act="gomonth" data-m="${m}" aria-pressed="${m === S.month}" data-tip="${Object.keys(ACTS).map(a => `${ACTS[a]} : ${dur(t[a])}`).join('\n')}"><span class="stack">${Object.keys(ACTS).map(a => `<i style="--c:var(--${a});height:${t[a] / max * 74}px"></i>`).join('')}</span>${'JFMAMJJASOND'[m]}</button>`).join('')}</div>
+      <div class="keys">${Object.keys(ACTS).map(a => `<span style="--c:var(--${a})"><span class="dot"></span>${ACTS[a]}</span>`).join('')}</div></section>
+    <section><div class="titlebar"><h2>Année 2026</h2>${heatChips()}</div>${heat(S.heat, 'goday', d => d === S.day)}</section>`;
+}
+
+/* ---------- C: by week ---------- */
+function C() {
+  const m = monday(S.week), cur = S.week === week(TODAY), range = `${fmt(m, { day: 'numeric', month: month(Math.max(0, m)) === month(m + 6) ? undefined : 'long' })} au ${fmt(m + 6, { day: 'numeric', month: 'long' })}`;
+  const verb = { sport: 'fait du sport', music: 'joué de la musique', reading: 'lu' };
+  const phrase = Object.keys(ACTS).map((a, i) => { const s = weekStat(a, S.week), r = s.umin ? s.min / s.umin : 1;
+    const how = r > 1.2 ? 'plus que d’habitude' : r < .8 ? 'moins que d’habitude' : 'comme d’habitude';
+    const lead = i ? 'Tu as' : 'Tu as'; const mark = t => `<b style="--c:var(--${a})" data-tip="${cap(cmp(s))}">${t}</b>`;
+    return s.n ? `${lead} ${mark(`${verb[a]} ${s.n === 1 ? 'une' : s.n} fois`)}, ${dur(s.min)} en tout, ${how}.` : `Tu n’as pas ${mark(verb[a].replace('du sport', 'de sport').replace('de la musique', 'de musique'))}${cur ? ` cette semaine, la dernière fois c’était ${sinceTxt(a)}` : ''}.`; }).join(' ');
+  const k = avgK(m, m + 6), pk = avgK(m - 28, m - 1);
+  const days = Array.from({ length: 7 }, (_, i) => { const d = m + i; if (d < 0 || d > TODAY) return `<div class="day"><h3 class="soft">${d < 0 || d > TODAY ? cap(fmt(d, { weekday: 'short', day: 'numeric' })) : ''}</h3></div>`;
+    return `<div class="day ${d === TODAY ? 'now' : ''}"><h3>${cap(fmt(d, { weekday: 'short', day: 'numeric' }))}</h3>${on(d).map(e => `<button class="it ${e.k === 'm' ? 'meal' : ''}" data-act="edit" data-id="${e.id}" style="--c:var(--${e.k === 's' ? e.act : 'empty'})" ${e.k === 'm' ? `data-tip="${SLOTS[e.slot]}${e.kcal ? `, ≈ ${e.kcal} kcal\n${esc(e.calc)}` : ''}"` : ''}>${esc(e.k === 's' ? e.sub : e.menu)}${e.k === 's' ? `<br><span class="soft num">${dur(e.min)}</span>` : ''}</button>`).join('')}</div>`; }).join('');
+  const kb = Array.from({ length: 7 }, (_, i) => { const d = m + i; if (d < 0 || d > TODAY) return { v: 0 }; const q = kcal(d); return { v: q.v, dim: !q.ok, t: q.n ? nb(q.v) : '', tip: `${cap(fmt(d, { weekday: 'long' }))}\n≈ ${nb(q.v)} kcal${q.ok ? '' : '\nNon compté dans la moyenne'}` }; });
+  const ed = entries.find(e => e.id === S.edit), by = {}; sess(null, m, m + 6).forEach(e => (by[e.act + '|' + e.sub] ??= []).push(e));
+  const subs = Object.entries(by).sort((a, b) => mins(b[1]) - mins(a[1])), top = mins(subs[0]?.[1] || []) || 1;
+  const weeks = Array.from({ length: 53 }, (_, w) => w);
+  return `<div class="head"><div class="monthnav"><button data-act="week" data-n="-1" aria-label="Semaine précédente" ${S.week ? '' : 'disabled'}>‹</button><h1>${cur ? 'Cette semaine' : 'Semaine du ' + range}</h1><button data-act="week" data-n="1" aria-label="Semaine suivante" ${cur ? 'disabled' : ''}>›</button></div><button class="add" data-act="new">Ajouter</button></div>${toast()}${newForm()}
+    <p class="review">${phrase} ${k.v ? `Côté repas, environ <b style="--c:var(--meal)">${nb(k.v)} kcal par jour</b>${pk.v ? `, contre ${nb(pk.v)} les quatre semaines d’avant` : ''}.` : ''}</p>
+    ${cur ? '<p class="soft small" style="margin-top:8px">Semaine en cours, comparée aux mêmes jours des quatre semaines d’avant.</p>' : ''}
+    <section>${ed ? form(ed) : ''}<div class="week">${days}</div></section>
+    <section><div class="titlebar"><h2>Calories estimées</h2><span class="soft small">${k.v ? `moyenne ≈ ${nb(k.v)}, ${k.n} jours comptés` : ''}</span></div>${bars(kb, 90, { c: 'var(--meal)' })}</section>
+    <section><h2>Temps par sujet</h2><div class="split">${subs.map(([n, l]) => `<span>${esc(n.split('|')[1])}</span><i style="--c:var(--${n.split('|')[0]});width:${mins(l) / top * 100}%"></i><span class="num soft">${dur(mins(l))}</span>`).join('') || '<span class="soft">Aucune séance.</span>'}</div></section>
+    <section><div class="titlebar"><h2>Année 2026</h2>${heatChips()}</div>${heat(S.heat, 'goweek', d => week(d) === S.week)}
+      ${S.heat === 'meal' ? '' : `<div style="margin-top:20px">${bars(weeks.map(w => { const l = sess(S.heat, monday(w), monday(w) + 6); return { v: mins(l), dim: w === week(TODAY), t: w % 13 === 0 ? fmt(Math.max(0, monday(w)), { month: 'short' }) : '', tip: `Semaine du ${fmt(monday(w), { day: 'numeric', month: 'long' })}\n${pl(l.length, 'séance')}, ${dur(mins(l))}` }; }), 90, { c: `var(--${S.heat})` })}</div>`}</section>`;
+}
+
+/* ---------- wiring ---------- */
+const app = document.getElementById('app'), tip = document.getElementById('tip');
+function render() {
+  const sc = document.querySelector('.heatwrap')?.scrollLeft;
+  app.innerHTML = ({ A, B, C })[S.v]();
+  document.querySelectorAll('.proto [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.v));
+  document.querySelectorAll('.heatwrap').forEach(h => h.scrollLeft = sc ?? 9999);
+  const on = document.querySelector('.chips [aria-pressed=true]'); if (on) on.parentElement.scrollLeft = on.offsetLeft - 60;
+  tip.hidden = true;
+}
+function setVariant(v) { S.v = v; S.edit = S.undo = null; try { const u = new URL(location); u.searchParams.set('variant', v); history.replaceState(null, '', u); } catch {} render(); }
+const step = n => setVariant('ABC'[('ABC'.indexOf(S.v) + n + 3) % 3]);
+const setDay = d => { S.day = d; S.month = month(d); };
+const ACT = {
+  prev: () => step(-1), next: () => step(1), variant: b => setVariant(b.v),
+  tab: b => { S.tab = b.k; S.picked = S.edit = null; }, by: b => S.by = b.k, heat: b => S.heat = b.k,
+  pick: b => S.picked = S.picked === +b.d ? null : +b.d,
+  day: b => { S.day = +b.d; S.edit = null; }, goday: b => setDay(+b.d),
+  month: b => { S.month += +b.n; }, gomonth: b => S.month = +b.m,
+  week: b => { S.week += +b.n; S.edit = null; }, goweek: b => { S.week = week(+b.d); S.edit = null; },
+  edit: b => S.edit = +b.id, cancel: () => S.edit = null,
+  new: () => { const a = ACTS[S.tab] ? S.tab : 'sport'; S.edit = 'new'; S.draft = S.v === 'A' && S.tab === 'meal' ? { id: 'new', k: 'm', d: TODAY, slot: 2, menu: '', kcal: null, calc: '' } : { id: 'new', k: 's', d: S.v === 'B' ? S.day : TODAY, act: a, sub: '', min: null, note: '' }; },
+  delete: () => { S.undo = entries.find(e => e.id === S.edit); entries = entries.filter(e => e.id !== S.edit); S.edit = null; },
+  undo: () => { entries.push(S.undo); S.undo = null; },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (!['delete', 'undo'].includes(b.dataset.act)) S.undo = null; ACT[b.dataset.act](b.dataset); if (!['prev', 'next', 'variant'].includes(b.dataset.act)) render(); });
+document.addEventListener('change', e => { if (e.target.dataset.change !== 'kind') return;
+  const e0 = S.edit === 'new' ? S.draft : entries.find(x => x.id === S.edit), v = e.target.value;
+  if (v === 'meal') Object.assign(e0, { k: 'm', act: undefined, slot: 1, menu: e0.menu || '', kcal: e0.kcal ?? null, calc: e0.calc || '' }); else Object.assign(e0, { k: 's', act: v, sub: '', min: e0.min ?? null }); render(); });
+document.addEventListener('submit', e => { e.preventDefault(); const f = new FormData(e.target), num = k => f.get(k) ? +f.get(k) : null;
+  const x = S.edit === 'new' ? S.draft : entries.find(y => y.id === S.edit);
+  x.d = Math.round((Date.parse(f.get('d') + 'T12:00Z') - T0) / DAY);
+  if (x.k === 's') Object.assign(x, { sub: f.get('sub') || 'Sans sujet', min: num('min'), note: f.get('note') }); else Object.assign(x, { slot: +f.get('slot'), menu: f.get('menu') || 'Repas', kcal: num('kcal'), calc: f.get('calc') });
+  if (x.id === 'new') { x.id = nid++; entries.push(x); } S.edit = null; if (S.v === 'B') setDay(x.d); if (S.v === 'C') S.week = week(x.d); render(); });
+document.addEventListener('keydown', e => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+function showTip(e) { const t = e.target.closest?.('[data-tip]'); if (!t) { tip.hidden = true; return; }
+  tip.textContent = t.dataset.tip; tip.hidden = false; const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + Math.min(r.width, 200) / 2 - w / 2)) + scrollX + 'px'; tip.style.top = (r.top > h + 10 ? r.top - h - 6 : r.bottom + 6) + scrollY + 'px'; }
+document.addEventListener('mouseover', showTip); document.addEventListener('focusin', showTip);
+render();
+</script>
+</body>
+</html>
